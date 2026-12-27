@@ -72,9 +72,18 @@ describe('starting the built app', () => {
     expect(answers[0]).not.toHaveProperty('NOT_NAMED')
   })
 
+  const nuxtEnv = {
+    NUXT_NAMED: 'a',
+    NUXT_SECRET: 'made-up-value',
+    NUXT_PUBLIC_MODE: 'made-up-mode',
+  }
+
   test('NUXT_ variables that the config forgot are named, without their values', async () => {
-    const env = { NUXT_NAMED: 'a', NUXT_SECRET: 'made-up-value', NUXT_PUBLIC_MODE: 'made-up-mode' }
-    const result = await runApp({ config: { env: ['APP_MODE', 'NUXT_NAMED'] }, env, visit: '/env' })
+    const result = await runApp({
+      config: { env: ['APP_MODE', 'NUXT_NAMED'] },
+      env: nuxtEnv,
+      visit: '/env',
+    })
     expect(result.status).toBe(0)
     expect(result.stderr).toContain(
       "Warning: the app won't get NUXT_PUBLIC_MODE, NUXT_SECRET, because the config doesn't name them in env.",
@@ -82,10 +91,15 @@ describe('starting the built app', () => {
     expect(result.stderr).not.toMatch(/NUXT_NAMED|NUXT_AUDIT_KIT/)
     const shown = result.stdout + result.stderr + JSON.stringify(result.summary())
     expect(shown).not.toContain('made-up')
+  })
 
-    const all = Object.keys(env)
-    const named = await runApp({ config: { env: ['APP_MODE', ...all] }, env })
-    expect(named.stderr).not.toContain("the app won't get")
+  test('no NUXT_ warning when the config names them all', async () => {
+    const result = await runApp({
+      config: { env: ['APP_MODE', ...Object.keys(nuxtEnv)] },
+      env: nuxtEnv,
+    })
+    expect(result.status).toBe(0)
+    expect(result.stderr).not.toContain("the app won't get")
   })
 
   test('missing variables are reported by name', async () => {
