@@ -343,32 +343,37 @@ describe('remote hosts', () => {
     expect(requests).not.toContain('/no')
   })
 
-  test('a host that a variable holds is named when the config lists it, and else by variable', async () => {
+  describe('a host that a variable holds', () => {
     const env = { API_HOST: 'api.test' }
-    const listed = `api.test:${port}`
-    const visit = call('/ok')
-    const used = await runApp({
-      visit,
-      env,
-      config: { env: ['APP_MODE', 'API_HOST'], ...lists([listed], []) },
-    })
-    expect(used.check()).toMatchObject({ result: 'pass', remoteHosts: { used: [listed] } })
+    const names = { env: ['APP_MODE', 'API_HOST'] }
 
-    const other = await runApp({
-      visit,
-      env: { ...env, HOST_LIST: 'server' },
-      config: { env: ['APP_MODE', 'API_HOST'], ...lists([listed], []) },
+    test('is named when the config lists it', async () => {
+      const listed = `api.test:${port}`
+      const config = { ...names, ...lists([listed], []) }
+      const used = await runApp({ visit: call('/ok'), env, config })
+      expect(used.check()).toMatchObject({ result: 'pass', remoteHosts: { used: [listed] } })
     })
-    expect(other.check()?.reasons[0]).toContain(`tried to connect to ${listed}`)
 
-    const unlisted = await runApp({ visit, env, config: { env: ['APP_MODE', 'API_HOST'] } })
-    const [reason] = unlisted.check()?.reasons ?? []
-    expect(reason).toContain(`tried to connect to [API_HOST]:${port}`)
-    expect(reason).toContain('[API_HOST] is the value of your variable API_HOST')
-    expect(unlisted.check()?.remoteHosts?.blocked).toEqual([`[API_HOST]:${port}`])
-    expect(unlisted.report()).toContain('Write the real host there, not [API_HOST].')
-    const shown = unlisted.stdout + JSON.stringify(unlisted.summary()) + unlisted.report()
-    expect(shown).not.toContain('api.test')
+    test('is named when the config lists it for the other check', async () => {
+      const listed = `api.test:${port}`
+      const other = await runApp({
+        visit: call('/ok'),
+        env: { ...env, HOST_LIST: 'server' },
+        config: { ...names, ...lists([listed], []) },
+      })
+      expect(other.check()?.reasons[0]).toContain(`tried to connect to ${listed}`)
+    })
+
+    test('is shown as the variable when the config does not list it', async () => {
+      const unlisted = await runApp({ visit: call('/ok'), env, config: names })
+      const [reason] = unlisted.check()?.reasons ?? []
+      expect(reason).toContain(`tried to connect to [API_HOST]:${port}`)
+      expect(reason).toContain('[API_HOST] is the value of your variable API_HOST')
+      expect(unlisted.check()?.remoteHosts?.blocked).toEqual([`[API_HOST]:${port}`])
+      expect(unlisted.report()).toContain('Write the real host there, not [API_HOST].')
+      const shown = unlisted.stdout + JSON.stringify(unlisted.summary()) + unlisted.report()
+      expect(shown).not.toContain('api.test')
+    })
   })
 
   test('a redirect to an unlisted host is blocked', async () => {
