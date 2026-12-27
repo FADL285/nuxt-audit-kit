@@ -1,5 +1,7 @@
 import type { Config } from '../config/load.js'
+import type { PagePlan, PlanSettings } from '../pages/plan.js'
 import type { Result } from '../results/result.js'
+import type { RunningTarget, StartOptions } from '../target/start.js'
 
 /**
  * What a check has to provide. The runner owns the rest: config, results, exit codes, Ctrl+C and
@@ -14,12 +16,29 @@ export interface Check {
   readonly tools: readonly string[]
   /** True when it can't work with the address of an app that is already running. */
   readonly needsBuiltOutput: boolean
+  /** Which list of `allowedHosts` in the config the app's server gets during this check. */
+  readonly allowedHosts: keyof Config['allowedHosts']
+  readonly workload: Workload
   /** Throwing, or rejecting, makes the check `invalid` with the error's message as the reason. */
   measure(context: CheckContext): Promise<Outcome>
 }
 
+/** How much a check asks of the app. The runner plans the pages from it and tells the developer. */
+export interface Workload extends PlanSettings {
+  /** How many requests are open at the same time. */
+  readonly concurrency: number
+}
+
 export interface CheckContext {
   readonly config: Config
+  readonly plan: PagePlan
+  /**
+   * Comes back when the app answers. Each call starts a new server process, except when the target
+   * is an address. The runner stops them all when the check ends, and makes the check `invalid` if
+   * one ends early or tries to reach a host that isn't allowed. None of that is possible for an
+   * app at an address: it is only asked once whether it answers.
+   */
+  startTarget(options?: StartOptions): Promise<RunningTarget>
   /** Aborts when the run must end early. Clean up and return soon: the runner waits 5 seconds. */
   readonly signal: AbortSignal
   /** Saves one reading. Readings are kept even when the check doesn't finish. */

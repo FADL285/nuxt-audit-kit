@@ -40,6 +40,7 @@ describe('results', () => {
       startedAt: '',
       durationMs: 0,
       readings: [{ walk: 'repeat', phase: 'measured', round: 1, values: { heapBytes: 100 } }],
+      remoteHosts: { used: [], blocked: [] },
       details: { threshold: 5 },
     })
   })

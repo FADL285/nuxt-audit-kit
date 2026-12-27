@@ -47,7 +47,11 @@ test('a config file that is not there is refused with exit code 3', async () => 
 })
 
 test('defaults and paths are filled in', () => {
-  const config = load({ results: '~/audits', target: { output: '/srv/app/.output' } })
+  const config = load({
+    results: '~/audits',
+    target: { output: '/srv/app/.output' },
+    noFreshPages: undefined,
+  })
   expect(config).toEqual({
     name: 'shop',
     target: { output: '/srv/app/.output' },

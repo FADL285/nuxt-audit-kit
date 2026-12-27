@@ -1,10 +1,22 @@
 // The real command line with small stand-in checks. STAND_INS picks them, in order.
+import { readdirSync, rmSync } from 'node:fs'
+import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { exitWhenWritten } from '../../dist/exit.js'
 import { main } from '../../dist/main.js'
 
 const untilStopped = (signal) =>
   new Promise((resolve) => signal.addEventListener('abort', resolve, { once: true }))
+
+/** Processes that earlier checks started. */
+const started = []
+const isRunning = (pid) => {
+  try {
+    return process.kill(pid, 0)
+  } catch {
+    return false
+  }
+}
 
 const reading = (round, values) => ({ walk: 'repeat', phase: 'measured', round, values })
 
@@ -51,6 +63,51 @@ const measures = {
     await untilStopped(signal)
     return { result: 'pass', reasons: ['Stopped politely.'] }
   },
+  async visits({ startTarget }) {
+    const { url } = await startTarget({ timeoutMs: Number(process.env.TIMEOUT_MS ?? 10_000) })
+    const answers = []
+    for (const path of (process.env.VISIT ?? '/pids').split(' ')) {
+      answers.push(await (await fetch(url + path)).json())
+    }
+    return { result: 'pass', reasons: [], details: { url, answers } }
+  },
+  async 'starts two'({ startTarget }) {
+    const earlierStillRuns = started.some(isRunning)
+    const targets = [await startTarget(), await startTarget()]
+    const pids = targets.map(({ pid }) => pid)
+    started.push(...pids)
+    return { result: 'pass', reasons: [], details: { pids, earlierStillRuns } }
+  },
+  async 'loses the temporary files'({ record, startTarget }) {
+    const { pid } = await startTarget()
+    console.log(`pids [${pid}]`)
+    record(reading(1, { heapBytes: 100 }))
+    for (const name of readdirSync(process.env.TMPDIR)) {
+      rmSync(join(process.env.TMPDIR, name), { recursive: true })
+    }
+    return { result: 'pass', reasons: [] }
+  },
+  async 'starts and waits'({ startTarget, signal }) {
+    const { url } = await startTarget()
+    console.log(`waiting ${JSON.stringify(await (await fetch(`${url}/pids`)).json())}`)
+    await untilStopped(signal)
+  },
+  async 'starts and crashes'({ startTarget, signal }) {
+    const { url } = await startTarget()
+    console.log(`pids ${JSON.stringify(await (await fetch(`${url}/pids`)).json())}`)
+    setTimeout(() => {
+      throw new Error('Thrown from a timer')
+    })
+    await untilStopped(signal)
+  },
+  async 'starts and ignores'({ startTarget }) {
+    const { url } = await startTarget()
+    console.log(`waiting ${JSON.stringify(await (await fetch(`${url}/pids`)).json())}`)
+    await new Promise(() => {})
+  },
+  async plan({ plan }) {
+    return { result: 'pass', reasons: [], details: { plan } }
+  },
   async stubborn() {
     console.log('waiting')
     await new Promise(() => {})
@@ -76,6 +133,8 @@ const checks = names.map((entry) => {
     summary: `Stand-in that ${kind}`,
     tools: [],
     needsBuiltOutput: process.env.NEEDS_OUTPUT === name,
+    allowedHosts: process.env.HOST_LIST ?? 'browser',
+    workload: { rounds: 3, pagesPerType: 2, concurrency: 4 },
     measure: measures[kind],
   }
 })
