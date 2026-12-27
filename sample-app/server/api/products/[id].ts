@@ -1,3 +1,5 @@
+import { createError, defineEventHandler, getRouterParam } from 'nuxt/server'
+
 export default defineEventHandler((event) => {
   const id = getRouterParam(event, 'id') ?? ''
   const number = Number(id)

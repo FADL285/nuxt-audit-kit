@@ -149,6 +149,18 @@ test.each(['../shop', 'a/b', '..', ''])("the name '%s' is refused", (name) => {
   expect(mistakes({ name })).toContain('name: must be up to 64')
 })
 
+test.each([
+  ['{"env":[sk_12345678]}', "isn't valid JSON."],
+  ['{\n  "env": [sk_12345678]\n}', "isn't valid JSON."],
+  ['{\n  "env": ["sk_12345678" "B"]\n}', "isn't valid JSON: see line 2 column 25."],
+])('a config that is not JSON is refused without showing its text: %j', async (text, problem) => {
+  const args = ['validate', 'config.json']
+  const { status, stdout, stderr } = await runCommand({ args, config: text })
+  expect(status).toBe(3)
+  expect(stderr).toContain(`config.json ${problem}`)
+  expect(stdout + stderr).not.toContain('sk_')
+})
+
 test('config.schema.json is up to date (npm run schema)', () => {
   const file = new URL('../config.schema.json', import.meta.url)
   const plain = JSON.parse(JSON.stringify(configJsonSchema()))

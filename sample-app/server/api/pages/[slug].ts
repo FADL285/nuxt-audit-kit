@@ -1,3 +1,5 @@
+import { createError, defineEventHandler, getRouterParam, useRuntimeConfig } from 'nuxt/server'
+
 export default defineEventHandler((event) => {
   const slug = getRouterParam(event, 'slug') ?? ''
   if (!FIXED_PAGES.includes(slug)) {

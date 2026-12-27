@@ -38,10 +38,18 @@ export function loadConfig(path: string): Config {
 }
 
 function readJson(file: string): unknown {
+  let text: string
   try {
-    return JSON.parse(readFileSync(file, 'utf8'))
+    text = readFileSync(file, 'utf8')
   } catch (error) {
     throw new ConfigError(`Can't read the config ${file}: ${(error as Error).message}`)
+  }
+  try {
+    return JSON.parse(text)
+  } catch (error) {
+    // Node's own message can quote the file, so only the place is taken from it.
+    const [, place] = / \((line \d+ column \d+)\)$/.exec((error as Error).message) ?? []
+    throw new ConfigError(`${file} isn't valid JSON${place ? `: see ${place}` : ''}.`)
   }
 }
 

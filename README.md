@@ -2,7 +2,7 @@
 
 Measures a locally running production build of a Nuxt app and reports whether its memory keeps growing. It measures and explains; it never changes the app.
 
-**Status:** early work. It has been tested on the sample app in this repository only. The [spec](https://github.com/FADL285/nuxt-audit-kit/issues/1) describes the first version.
+**Status:** early work. It has been tested on the sample app in this repository only. It supports Nuxt 4. Nuxt 5 is being tried in a [scheduled job](https://github.com/FADL285/nuxt-audit-kit/actions/workflows/nuxt-5.yml) and isn't supported yet. The [spec](https://github.com/FADL285/nuxt-audit-kit/issues/1) describes the first version.
 
 ## Install
 
