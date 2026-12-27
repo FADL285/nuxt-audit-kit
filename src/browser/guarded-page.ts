@@ -24,6 +24,8 @@ export interface Guarded<T> {
   value?: T
   problem?: string
   blockedWrites: WriteGuard['blocked']
+  /** Writes that a redirect let through. */
+  sentWrites: WriteGuard['sent']
   blockedHosts: string[]
 }
 
@@ -79,6 +81,7 @@ export async function withGuardedPage<T>(
   return {
     ...(problem === undefined ? { value: value as T } : { problem }),
     blockedWrites: guard.blocked,
+    sentWrites: guard.sent,
     blockedHosts: [...(gate?.blocked ?? [])].sort(),
   }
 }

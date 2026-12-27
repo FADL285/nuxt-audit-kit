@@ -38,7 +38,7 @@ async function startRecorder(secure: boolean, policy?: string) {
     response.setHeader('access-control-allow-headers', '*')
     response.setHeader('content-type', script ? 'text/javascript' : 'text/html')
     if (policy) response.setHeader('content-security-policy', policy)
-    if (url === '/moved') response.writeHead(307, { location: '/write/moved' })
+    if (url === '/moved') response.writeHead(307, { location: '/graphql?query=mutation%7Ba%7D' })
     response.end(script ?? '<!doctype html><title>Page</title><body>page')
   }
   let server: http.Server
@@ -264,6 +264,20 @@ describe.each([
     expect(arrived).toEqual([])
     expect(blocked).toEqual(['POST /graphql'])
   })
+})
+
+test.each([
+  ['http', () => plain],
+  ['https', () => secure],
+] as const)('over %s, a query that is redirected to a write is named', async (protocol, server) => {
+  const script = `fetch('/moved', { method: 'POST', body: '{"query":"{ a }"}' }).catch(() => {})`
+  const { arrived, blocked } = await attempt(script, server())
+  const isStopped = protocol === 'http'
+  expect(arrived).toHaveLength(isStopped ? 1 : 2)
+  expect(blocked).toEqual(isStopped ? ['POST /graphql'] : [])
+  expect(guard.sent.map(({ write }) => write.address)).toEqual(
+    isStopped ? [] : [`${secure.origin}/graphql`],
+  )
 })
 
 test('a WebSocket over TLS from a worker of an app on HTTP', async () => {

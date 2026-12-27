@@ -107,7 +107,7 @@ nuxt-audit-kit try nuxt-audit-kit.json /en/contact
 
 `try` measures nothing. It opens one page, scrolls to its end or for at most 20 screens, and lists the page's forms, buttons, fields and links with a way to find each one. It is meant for an agent as much as for you, so text from the page is in quotes and marked as data.
 
-Requests from the browser that may change data are blocked and named, so `try` doesn't send a form or place an order. [How it works](docs/how-it-works.md#what-try-blocks) says what counts as one, and what the kit can't see. The exit code is 0 when the page was shown and 2 when it wasn't.
+Requests from the browser that may change data are blocked and named, so `try` doesn't send a form or place an order. [How it works](docs/how-it-works.md#what-try-blocks) says what counts as one, and what the kit can't see. The exit code is 0 when the page was shown and 2 when it wasn't, or when a write got out.
 
 ## Read the result
 

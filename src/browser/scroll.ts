@@ -4,6 +4,8 @@ export interface Scrolled {
   screens: number
   /** Why it stopped. `stuck` means that the page didn't move, although it goes on. */
   stop: 'end' | 'limit' | 'stuck'
+  /** True when the page was still making requests, so more may come. */
+  isLoading: boolean
   /** Heights in pixels, before and after. A list that loads more makes the page higher. */
   from: number
   to: number
@@ -18,20 +20,23 @@ interface Position {
 /** Scrolls one screen at a time, and waits after each one for what it brings in. */
 export async function scrollToEnd(
   page: Page,
-  settle: () => Promise<unknown>,
+  settle: () => Promise<boolean>,
   mostScreens: number,
 ): Promise<Scrolled> {
+  let isQuiet = await settle()
   let now = await page.evaluate(scrollPage, 0)
   const from = now.height
   const isAtEnd = () => now.top + now.view >= now.height - 1
   for (let screens = 0; ; screens++) {
     const ended = isAtEnd() ? 'end' : screens === mostScreens ? 'limit' : undefined
-    if (ended) return { screens, stop: ended, from, to: now.height }
+    if (ended) return { screens, stop: ended, isLoading: !isQuiet, from, to: now.height }
     const { top } = now
     await page.evaluate(scrollPage, 1)
-    await settle()
+    isQuiet = await settle()
     now = await page.evaluate(scrollPage, 0)
-    if (now.top <= top && !isAtEnd()) return { screens, stop: 'stuck', from, to: now.height }
+    if (now.top <= top && !isAtEnd()) {
+      return { screens, stop: 'stuck', isLoading: !isQuiet, from, to: now.height }
+    }
   }
 }
 

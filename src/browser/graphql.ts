@@ -13,31 +13,121 @@ const CLOSING = new Map([
 ])
 const OPERATIONS = ['query', 'mutation', 'subscription']
 
+/** Deeper than any real query, and far from what the reader itself can take. */
+const DEEPEST_SELECTION = 200
+
 /**
- * The operations in a GraphQL document. Returns nothing for a text that it can't follow to its end,
- * so that a doubtful one is never taken for a query. It doesn't check what is inside a selection.
+ * The operations in a GraphQL document. Returns nothing for a text that isn't one, so that a
+ * doubtful one is never taken for a query. Only what is inside arguments isn't checked.
  */
 export function readOperations(document: string): Operation[] | undefined {
   const tokens = tokenize(document)
   if (!tokens) return undefined
-  const operations: Operation[] = []
-  for (let next = 0; next < tokens.length; ) {
-    const type = tokens[next] === '{' ? 'query' : (tokens[next++] ?? '')
-    if (type !== 'fragment' && !OPERATIONS.includes(type)) return undefined
-    const first = tokens[next] ?? ''
-    const name = /^\w/.test(first) ? first : undefined
-    // Variables and directives can hold braces too, but only inside their own brackets.
-    while (tokens[next] !== '{') {
-      const end = endOfGroup(tokens, next)
-      if (end === undefined) return undefined
-      next = end
-    }
-    const end = endOfGroup(tokens, next)
-    if (end === undefined) return undefined
-    next = end
-    if (type !== 'fragment') operations.push({ type: type as Operation['type'], name })
+  try {
+    return new Reader(tokens).operations()
+  } catch (error) {
+    if (error instanceof NotGraphql) return undefined
+    throw error
   }
-  return operations
+}
+
+class NotGraphql extends Error {}
+
+/** Follows the grammar at https://spec.graphql.org/. Each method reads one part and moves past it. */
+class Reader {
+  readonly #tokens: readonly string[]
+  #next = 0
+
+  constructor(tokens: readonly string[]) {
+    this.#tokens = tokens
+  }
+
+  operations(): Operation[] {
+    const found: Operation[] = []
+    while (this.#next < this.#tokens.length) {
+      if (this.#peek() === '{') {
+        found.push({ type: 'query', name: undefined })
+      } else {
+        const type = this.#name()
+        if (type === 'fragment') {
+          this.#name()
+          if (this.#name() !== 'on') throw new NotGraphql()
+          this.#name()
+        } else if (OPERATIONS.includes(type)) {
+          const name = this.#isName() ? this.#name() : undefined
+          found.push({ type: type as Operation['type'], name })
+          this.#arguments()
+        } else {
+          throw new NotGraphql()
+        }
+        this.#directives()
+      }
+      this.#selection(1)
+    }
+    return found
+  }
+
+  #selection(depth: number): void {
+    if (depth > DEEPEST_SELECTION || !this.#take('{')) throw new NotGraphql()
+    do {
+      if (this.#take('...')) this.#spread(depth)
+      else this.#field(depth)
+    } while (!this.#take('}'))
+  }
+
+  #field(depth: number): void {
+    this.#name()
+    if (this.#take(':')) this.#name()
+    this.#arguments()
+    this.#directives()
+    if (this.#peek() === '{') this.#selection(depth + 1)
+  }
+
+  #spread(depth: number): void {
+    const isNamed = this.#isName() && this.#peek() !== 'on'
+    if (isNamed || this.#take('on')) this.#name()
+    this.#directives()
+    if (!isNamed) this.#selection(depth + 1)
+  }
+
+  #directives(): void {
+    while (this.#take('@')) {
+      this.#name()
+      this.#arguments()
+    }
+  }
+
+  /** Also the variables of an operation. Only its brackets have to fit. */
+  #arguments(): void {
+    if (this.#peek() !== '(') return
+    const open: string[] = []
+    do {
+      const token = this.#tokens[this.#next++]
+      if (token === undefined) throw new NotGraphql()
+      const closing = CLOSING.get(token)
+      if (closing) open.push(closing)
+      else if (/^[)\]}]$/.test(token) && open.pop() !== token) throw new NotGraphql()
+    } while (open.length > 0)
+  }
+
+  #name(): string {
+    if (!this.#isName()) throw new NotGraphql()
+    return this.#tokens[this.#next++] ?? ''
+  }
+
+  #isName(): boolean {
+    return /^[_A-Za-z]/.test(this.#peek() ?? '')
+  }
+
+  #peek(): string | undefined {
+    return this.#tokens[this.#next]
+  }
+
+  #take(token: string): boolean {
+    if (this.#peek() !== token) return false
+    this.#next++
+    return true
+  }
 }
 
 function tokenize(text: string): string[] | undefined {
@@ -55,17 +145,4 @@ function tokenize(text: string): string[] | undefined {
     at += token.length
   }
   return tokens
-}
-
-/** The place after one token, or after everything in brackets when it opens some. */
-function endOfGroup(tokens: readonly string[], start: number): number | undefined {
-  const open: string[] = []
-  for (let at = start; at < tokens.length; at++) {
-    const token = tokens[at] ?? ''
-    const closing = CLOSING.get(token)
-    if (closing) open.push(closing)
-    else if (/^[)\]}]$/.test(token) && open.pop() !== token) return undefined
-    if (open.length === 0) return at + 1
-  }
-  return undefined
 }

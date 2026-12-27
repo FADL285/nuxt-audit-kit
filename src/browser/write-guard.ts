@@ -1,4 +1,4 @@
-import type { Browser, BrowserContext } from 'playwright-core'
+import type { Browser, BrowserContext, Request } from 'playwright-core'
 import type { GateWatch } from '../checks/browser-memory/gate.js'
 import { reportWhenLeaving } from './leaving.js'
 import { findWrite, type SentRequest, type Write } from './writes.js'
@@ -10,6 +10,8 @@ import { findWrite, type SentRequest, type Write } from './writes.js'
 export const GUARDED_BROWSER = [
   '--disable-blink-features=SharedWorker,FetchLaterAPI,WebSocketStream,WebTransport',
 ]
+
+type Notes = Map<string, { write: Write; count: number }>
 
 /** Never looked up: the gate knows it, and a page may ask for it from https as well. */
 const REPORT_ADDRESS = 'http://nuxt-audit-kit.localhost/'
@@ -25,16 +27,25 @@ const REPORT_ADDRESS = 'http://nuxt-audit-kit.localhost/'
  * - A script in each page stops what is sent over HTTPS while the page is left.
  *
  * What is still missed: in an app that is itself on HTTPS, a WebSocket that a worker opens; and a
- * redirect of an allowed request inside HTTPS.
+ * redirect of an allowed request inside HTTPS, which is only noticed.
  */
 export class WriteGuard implements GateWatch {
-  readonly #blocked = new Map<string, { write: Write; count: number }>()
+  readonly #blocked: Notes = new Map()
+  readonly #sent: Notes = new Map()
 
   readonly policy = `connect-src http: https: data: blob:; report-uri ${REPORT_ADDRESS}`
 
   /** Each write once, with how often it was tried. */
   get blocked(): readonly { write: Write; count: number }[] {
     return [...this.#blocked.values()]
+  }
+
+  /**
+   * Writes that got out, because an allowed request over HTTPS was redirected. Playwright only asks
+   * about the first address, so this is known when it's too late.
+   */
+  get sent(): readonly { write: Write; count: number }[] {
+    return [...this.#sent.values()]
   }
 
   stops(request: SentRequest): boolean {
@@ -67,26 +78,27 @@ export class WriteGuard implements GateWatch {
       () => true,
       async (route) => {
         const request = route.request()
-        const stopped = this.stops({
-          method: request.method(),
-          url: request.url(),
-          headers: request.headers(),
-          body: request.postDataBuffer(),
-        })
+        const stopped = this.stops(contentOf(request))
         // Otherwise a stopped form would replace the page with the browser's own error page.
         const reason = request.isNavigationRequest() ? 'aborted' : 'blockedbyclient'
         // The page may be gone by now, and then so is the request.
         await (stopped ? route.abort(reason) : route.continue()).catch(() => {})
       },
     )
+    context.on('request', (request) => {
+      // Over plain HTTP the gate looks at the new address, and still stops it.
+      if (!request.redirectedFrom() || !request.url().startsWith('https:')) return
+      const write = findWrite(contentOf(request))
+      if (write) this.#note(write, this.#sent)
+    })
     return context
   }
 
-  #note(write: Write): void {
+  #note(write: Write, notes = this.#blocked): void {
     const key = JSON.stringify([write.method, write.address, write.kind, write.operation])
-    const entry = this.#blocked.get(key) ?? { write, count: 0 }
+    const entry = notes.get(key) ?? { write, count: 0 }
     entry.count++
-    this.#blocked.set(key, entry)
+    notes.set(key, entry)
   }
 
   /** From the script in a page, or from the browser about the policy. Anything can be in it. */
@@ -99,6 +111,15 @@ export class WriteGuard implements GateWatch {
     } catch {
       this.#note({ method: 'POST', address: 'an address that the page kept to itself' })
     }
+  }
+}
+
+function contentOf(request: Request): SentRequest {
+  return {
+    method: request.method(),
+    url: request.url(),
+    headers: request.headers(),
+    body: request.postDataBuffer(),
   }
 }
 
