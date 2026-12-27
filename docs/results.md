@@ -113,6 +113,7 @@ In `summary.json`, memory is in bytes. A reading that is missing is `null`, neve
 
 It is `2` now. In version 1, `details.walks` was an object with `repeat` and `fresh`. It is now a list, because a check can have any number of walks:
 
-- Each walk in it has a `name`, a `title`, and a `result` with its `reason` and `metrics`. A walk that wasn't made has `skipped` instead, with `not-measured` or `none`.
+- Each walk in it has a `name`, a `title`, and a `result` with its `reason` and `metrics`. A walk that was left out from the start has `skipped` instead, with `not-measured` or `none`. After a walk breaks, the ones after it are `invalid`, and their `reason` says that they weren't measured.
+- The list is missing when the check ended early, such as when a walk broke before any leak was confirmed. The check's `reasons` then say why.
 - Each check also has `walks`, which introduces all the walks it makes, even when it didn't finish them.
 - `walk` in a reading is the name of its walk. Both memory checks still use `repeat` and `fresh`.

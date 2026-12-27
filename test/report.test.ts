@@ -193,7 +193,16 @@ describe('walks with names of their own', () => {
     expect(report).not.toContain('<h3>Scroll')
   })
 
-  test('without an introduction, the name is the title', async () => {
+  test('without an introduction, the title comes from the judgement', async () => {
+    const report = (await three('steady,leak,steady', { NO_LABELS: 'yes' })).report()
+    expect(titles(report).map(([title]) => title)).toEqual([
+      'Open the menu',
+      'Open the filter',
+      'Scroll to the end',
+    ])
+  })
+
+  test('without an introduction or a judgement, the name is the title', async () => {
     const report = (await three('steady,breaks,leak', { NO_LABELS: 'yes' })).report()
     expect(report).toMatch(/<h3>menu<\/h3>.*<h3>filter<\/h3>/s)
   })

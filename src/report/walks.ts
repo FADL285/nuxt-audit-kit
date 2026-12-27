@@ -28,9 +28,12 @@ const SKIPPED: Record<SkipReason, string> = {
 /** The walks a check made, or should have made. Empty for a check that took no readings. */
 export function walksOf({ walks, readings, details }: CheckSummary): ReportWalk[] {
   const labels = new Map(walks.map((label) => [label.name, label]))
-  const others = [...(details.walks ?? []).map(({ name }) => name), ...readings.map((r) => r.walk)]
-  for (const name of others) {
-    if (!labels.has(name)) labels.set(name, { name, title: name, about: '' })
+  const others = [
+    ...(details.walks ?? []),
+    ...readings.map(({ walk }) => ({ name: walk, title: walk })),
+  ]
+  for (const { name, title } of others) {
+    if (!labels.has(name)) labels.set(name, { name, title, about: '' })
   }
   return [...labels.values()].flatMap(({ name, title, about }) => {
     const own = readings.filter(({ walk }) => walk === name).sort((a, b) => a.round - b.round)
