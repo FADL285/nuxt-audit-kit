@@ -1,0 +1,10 @@
+#!/bin/sh
+# Git sends one line for each ref being pushed: local ref, local sha, remote ref, remote sha.
+set -eu
+
+while read -r _ sha _ _; do
+  case $sha in
+    *[!0]*) sh scripts/scan-secrets.sh "$sha" </dev/null ;;
+    *) ;; # All zeros: the push deletes the ref, so nothing is sent.
+  esac
+done

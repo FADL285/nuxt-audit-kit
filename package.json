@@ -1,0 +1,37 @@
+{
+  "name": "nuxt-audit-kit",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Measures a locally running production build of a Nuxt app and reports whether its memory keeps growing.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/FADL285/nuxt-audit-kit.git"
+  },
+  "type": "module",
+  "bin": {
+    "nuxt-audit-kit": "dist/cli.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": "^22.13.0 || >=24"
+  },
+  "scripts": {
+    "prepare": "git config core.hooksPath .githooks || true",
+    "build": "rm -rf dist && tsc -p tsconfig.build.json",
+    "typecheck": "tsc",
+    "lint": "biome check --error-on-warnings",
+    "format": "biome check --write",
+    "pretest": "npm run build",
+    "test": "vitest run",
+    "scan:secrets": "sh scripts/scan-secrets.sh"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.12",
+    "@types/node": "^22.20.8",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  }
+}
