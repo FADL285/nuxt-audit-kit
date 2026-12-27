@@ -156,11 +156,15 @@ const PAGES: Record<string, string> = {
         go.disabled = true
         setTimeout(() => { more.hidden = false }, 11000)
         setTimeout(() => { go.disabled = false }, 13000) }, { once: true })</script>`,
+  // The visitor is led away when the first text shows. The second never does.
+  '/led-away': `<button onclick="setTimeout(() => {
+      more.hidden = false; history.pushState({}, '', '/logout') }, 1000)">Send</button>
+    <p id="more" hidden>More text</p><p id="late" hidden>Late</p>`,
   // Both messages show for a moment, while the page goes on loading.
   '/toasts': `<button onclick="setTimeout(() => {
       more.hidden = late.hidden = false
       const load = setInterval(() => fetch('/data'), 200)
-      setTimeout(() => { more.hidden = late.hidden = true }, 1500)
+      setTimeout(() => { more.hidden = late.hidden = true }, 800)
       setTimeout(() => clearInterval(load), 2500) }, 1000)">Save</button>
     <p id="more" hidden>More text</p><p id="late" hidden>Late</p>`,
   // It moves on while its controls are listed.
@@ -354,6 +358,14 @@ describe.concurrent('on made-up pages', () => {
     expect(status, stdout).toBe(2)
     expect(done).toEqual(['Step 1 FAILED'])
     expect(stdout).toContain('It is disabled.')
+  })
+
+  test('a move to a skipped page is noticed between two expects', LIMIT, async ({ expect }) => {
+    const steps = [{ click: button('Send') }, more, { expect: { css: '#late' } }]
+    const { status, stdout, steps: done } = await replay(target, { page: '/led-away', steps }, skip)
+    expect(status, stdout).toBe(2)
+    expect(done).toEqual(['Step 1 worked', 'Step 2 FAILED'])
+    expect(stdout).toContain('It leads to /logout, which is in the skip list.')
   })
 
   test('two messages that show for a moment are both seen', LIMIT, async ({ expect }) => {

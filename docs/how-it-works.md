@@ -100,7 +100,7 @@ The kit can't see these:
 
 ## How a scenario is replayed
 
-`try` does the steps of a scenario once, in the order of the config, without AI. After each step it waits until the page has made no request for half a second, for up to 5 seconds.
+`try` does the steps of a scenario once, in the order of the config, without AI. After each step it waits until the page has made no request for half a second, for up to 5 seconds. Only between two `expect` steps it doesn't, so that a message that shows for a moment is seen.
 
 - **Each wait gets 10 seconds.** An element first has to be visible and be the only match, then be enabled, and then be where the mouse can reach it. Each of these has its own 10 seconds, and so has the action itself. When something still seems to be in front of the element, the browser tries the click or hover anyway, and decides.
 - **An `expect` is looked at twice.** The kit first waits until the step before it can be done, and then the `expect` must not hold yet. Only then does it show that the step did something. Only text that a visitor can see counts.

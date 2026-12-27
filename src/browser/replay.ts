@@ -42,10 +42,8 @@ export async function replay(
         // The answer to a request that is still open can lead away. The next `expect` can't wait for
         // that, because what it looks for may show only for a moment.
         const next = steps[index + 1]
-        if (!next || !('expect' in next)) {
-          await tab.settle()
-          await tab.check('It')
-        }
+        if (!next || !('expect' in next)) await tab.settle()
+        await tab.check('It')
       } else {
         // In a new document, the element has to be waited for again.
         do await waitUntilUsable(tab, step)
