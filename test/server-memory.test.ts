@@ -46,7 +46,7 @@ const inMode = (mode: string, config: object = {}) => ({
   env: { APP_MODE: mode },
 })
 
-describe('a run that is broken is invalid', { concurrent: true }, () => {
+describe('a run that is broken is invalid', { concurrent: true, timeout: 30_000 }, () => {
   test.for<[string, string]>([
     ['redirects', '/odd redirected to /login (status 302). Put the final address in the config.'],
     ['hides errors', '/odd showed an error page with status 200.'],

@@ -1,0 +1,95 @@
+name: Try Nuxt 5
+
+# Nuxt 5 isn't supported yet. This shows early what breaks, and must never be a required check.
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+  # Only to try a change to this file, because the two above work from the main branch only.
+  pull_request:
+    paths: [.github/workflows/nuxt-5.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nuxt-5-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  try:
+    name: Sample app on Nuxt 5
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      RUNS: ${{ github.workspace }}/nuxt-5-runs
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # No npm cache: the packages below aren't pinned, and other workflows would share it.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Build the kit
+        run: |
+          npm ci
+          npm run build
+          npx playwright-core install --with-deps chromium
+
+      - name: Build the sample app with Nuxt 5
+        working-directory: sample-app
+        run: |
+          trap 'echo "::error title=The build broke::The sample app could not be built with Nuxt 5, so no check ran."' ERR
+          mkdir "$RUNS"
+          # The 5x tag is the newest Nuxt 5, also while that is an alpha. Nuxt 5 no longer brings
+          # nitro and vue-router along.
+          npm install nuxt@5x nitro vue-router
+          npm ls --depth=0 nuxt nitro vue-router | tee "$RUNS/versions.txt"
+          { echo '```'; cat "$RUNS/versions.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          npm run build
+
+      - name: Run the checks
+        run: |
+          failed=0
+          # Runs a command on the app in one mode, and compares each result with the expected one.
+          expect() {
+            local mode=$1 command=$2 expected=$3 name result reason
+            jq -n --arg mode "$mode" --arg runs "$RUNS" '{
+              name: $mode,
+              target: { output: "sample-app/.output" },
+              routes: [
+                ("/en", "/en/about", "/en/contact", "/en/faq", "/en/shipping" | { path: . }),
+                { path: "/en/products/[id]", params: { id: [range(1001; 1101) | tostring] } }
+              ],
+              env: ["NUXT_PUBLIC_SAMPLE_MODE"],
+              results: $runs
+            }' > nuxt-5.json
+            # The exit code isn't enough: it is the same for pass and warn.
+            NUXT_PUBLIC_SAMPLE_MODE=$mode node dist/cli.js "$command" nuxt-5.json || true
+            if ! jq -r '.checks[] | [.name, .result, (.reasons | join(" "))] | @tsv' \
+              "$RUNS/$mode"/*/summary.json > results.tsv; then
+              echo "::error title=A check broke::$command in $mode mode wrote no result."
+              failed=1
+              return
+            fi
+            while IFS=$'\t' read -r name result reason; do
+              echo "| $mode | $name | $expected | $result |" >> "$GITHUB_STEP_SUMMARY"
+              if [ "$result" != "$expected" ]; then
+                echo "::error title=A check broke::$name in $mode mode gave $result instead of $expected. $reason"
+                failed=1
+              fi
+            done < results.tsv
+          }
+
+          printf '| Mode | Check | Expected | Result |\n| --- | --- | --- | --- |\n' >> "$GITHUB_STEP_SUMMARY"
+          expect clean all pass
+          expect browser-leak browser-memory fail
+          expect server-leak server-memory fail
+          exit "$failed"
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: ${{ !cancelled() }}
+        with:
+          name: nuxt-5-runs
+          path: ${{ env.RUNS }}

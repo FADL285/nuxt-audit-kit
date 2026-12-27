@@ -63,7 +63,7 @@ export async function startServer(mode: string) {
       return (await reply)[0]
     },
     async stop() {
-      if (child.exitCode !== null) return
+      if (child.exitCode !== null || child.signalCode !== null) return
       const exited = once(child, 'exit')
       child.kill('SIGKILL')
       await exited
