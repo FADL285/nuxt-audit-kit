@@ -1,0 +1,152 @@
+import { readFileSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+import { describe, expect, test } from 'vitest'
+import { ConfigError, loadConfig } from '../src/config/load.js'
+import { configJsonSchema } from '../src/config/schema.js'
+import { runCommand, tempFolder, validConfig } from './stand-ins.js'
+
+function load(changes: object) {
+  const file = join(tempFolder(), 'config.json')
+  writeFileSync(file, JSON.stringify({ ...validConfig, ...changes }))
+  return loadConfig(file)
+}
+
+function mistakes(changes: object): string {
+  try {
+    load(changes)
+  } catch (error) {
+    if (error instanceof ConfigError) return error.message
+    throw error
+  }
+  return 'no mistakes'
+}
+
+test('every mistake is reported by field, with exit code 3 and no run', async () => {
+  const { name: _, ...config } = validConfig
+  const result = await runCommand({
+    config: { ...config, rotues: [], routes: [{ path: '/en', parms: {} }, { path: 'about' }] },
+  })
+  expect(result.status).toBe(3)
+  expect(result.stdout).toBe('')
+  expect(result.stderr).toContain('\n  name: is required\n')
+  expect(result.stderr).toContain('\n  rotues: unknown field\n')
+  expect(result.stderr).toContain('\n  routes[0].parms: unknown field\n')
+  expect(result.stderr).toContain('\n  routes[1].path: must be a path on the app that starts with')
+  expect(result.runs()).toEqual([])
+})
+
+test.each([['{ "name": '], ['[]'], ['null']])('%s is refused with exit code 3', async (config) => {
+  expect((await runCommand({ config })).status).toBe(3)
+})
+
+test('a config file that is not there is refused with exit code 3', async () => {
+  const result = await runCommand({ args: ['all', 'nope.json'] })
+  expect(result.status).toBe(3)
+  expect(result.stderr).toContain('nope.json')
+})
+
+test('defaults and paths are filled in', () => {
+  const config = load({ results: '~/audits', target: { output: '/srv/app/.output' } })
+  expect(config).toEqual({
+    name: 'shop',
+    target: { output: '/srv/app/.output' },
+    routes: [{ path: '/en', params: {} }],
+    skip: [],
+    noFreshPages: false,
+    env: [],
+    allowedHosts: { browser: [], server: [] },
+    results: join(homedir(), 'audits'),
+  })
+})
+
+describe('target', () => {
+  test.each([
+    'http://localhost:3000',
+    'http://127.0.0.1:3000/',
+    'http://[::1]:3000',
+    'https://localhost',
+  ])('%s is accepted', (url) => {
+    expect(load({ target: { url } }).target).toEqual({ url: new URL(url).origin })
+  })
+
+  test.each([
+    ['https://example.com', 'must be on this machine'],
+    ['http://192.168.1.5:3000', 'must be on this machine'],
+    ['http://localhost.example.com', 'must be on this machine'],
+    ['http://127.0.0.1.example.com', 'must be on this machine'],
+    ['http://localhost@example.com', 'must be on this machine'],
+    ['http://user:word@localhost:3000', 'must hold only the host and port'],
+    ['http://localhost:3000/en', 'must hold only the host and port'],
+    ['localhost:3000', 'must be an http or https address'],
+    ['file:///srv/app', 'must be an http or https address'],
+  ])('%s is refused', (url, message) => {
+    expect(mistakes({ target: { url } })).toContain(`target.url: ${message}`)
+  })
+
+  test.each([[{}], [{ output: 'a', url: 'http://localhost' }]])('%j is refused', (target) => {
+    expect(mistakes({ target })).toContain("target: must have either 'output' or 'url'")
+  })
+})
+
+describe('allowed hosts', () => {
+  test('the lists are separate, and a name alone means port 443', () => {
+    const { allowedHosts } = load({
+      allowedHosts: { browser: ['API.example.com', '10.0.0.5:8080', '[::1]:80'] },
+    })
+    expect(allowedHosts).toEqual({
+      browser: ['api.example.com:443', '10.0.0.5:8080', '[::1]:80'],
+      server: [],
+    })
+  })
+
+  test.each([
+    '*',
+    '*.example.com',
+    'https://example.com',
+    'example.com/api',
+    'user@example.com',
+    'example.com:0',
+    'example.com:65536',
+    'example.com:',
+    '',
+  ])("'%s' is refused", (host) => {
+    expect(mistakes({ allowedHosts: { server: [host] } })).toContain('allowedHosts.server[0]: must')
+  })
+})
+
+describe('routes', () => {
+  test('a page type takes one value per page for each parameter', () => {
+    const route = { path: '/[kind]/[slug]', params: { kind: ['a', 'b'], slug: ['1', '2'] } }
+    expect(load({ routes: [route] }).routes).toEqual([route])
+  })
+
+  test.each([
+    [{ path: '/p/[slug]' }, 'params.slug: is required by the path'],
+    [{ path: '/p', params: { slug: ['a'] } }, "params.slug: isn't used in the path"],
+    [{ path: '/[a]/[b]', params: { a: ['1'], b: ['1', '2'] } }, 'params: must have the same'],
+    [{ path: '/[...slug]' }, 'path: must write each parameter as [name]'],
+    [{ path: '/p/[slug' }, 'path: must write each parameter as [name]'],
+    [{ path: '//example.com' }, 'path: must be a path on the app'],
+    [{ path: '/\\example.com' }, 'path: must be a path on the app'],
+    [{ path: 'https://example.com' }, 'path: must be a path on the app'],
+  ])('%j is refused', (route, message) => {
+    expect(mistakes({ routes: [route] })).toContain(`routes[0].${message}`)
+  })
+})
+
+test('a value written beside a variable name is refused and not printed', () => {
+  const message = mistakes({ env: ['API_TOKEN=made-up-value'] })
+  expect(message).toContain('env[0]: must be a variable name only')
+  expect(message).not.toContain('made-up-value')
+})
+
+test.each(['../shop', 'a/b', '..', ''])("the name '%s' is refused", (name) => {
+  expect(mistakes({ name })).toContain('name: must be up to 64')
+})
+
+test('config.schema.json is up to date (npm run schema)', () => {
+  const file = new URL('../config.schema.json', import.meta.url)
+  const plain = JSON.parse(JSON.stringify(configJsonSchema()))
+  expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual(plain)
+})

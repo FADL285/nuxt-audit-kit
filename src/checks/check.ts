@@ -1,0 +1,52 @@
+import type { Config } from '../config/load.js'
+import type { Result } from '../results/result.js'
+
+/**
+ * What a check has to provide. The runner owns the rest: config, results, exit codes, Ctrl+C and
+ * noticing that the machine slept. To add a check, give it a folder here and add it to `index.ts`.
+ */
+export interface Check {
+  /** Also the name of its command. */
+  readonly name: string
+  /** One line for the help. */
+  readonly summary: string
+  /** Tools that must be present before it starts. */
+  readonly tools: readonly string[]
+  /** True when it can't work with the address of an app that is already running. */
+  readonly needsBuiltOutput: boolean
+  /** Throwing, or rejecting, makes the check `invalid` with the error's message as the reason. */
+  measure(context: CheckContext): Promise<Outcome>
+}
+
+export interface CheckContext {
+  readonly config: Config
+  /** Aborts when the run must end early. Clean up and return soon: the runner waits 5 seconds. */
+  readonly signal: AbortSignal
+  /** Saves one reading. Readings are kept even when the check doesn't finish. */
+  record(reading: ReadingInput): void
+}
+
+export interface Outcome {
+  result: Result
+  /** Plain sentences for the developer, most important first. */
+  reasons: string[]
+  /** The numbers behind the result, in the check's own shape. Must be JSON. */
+  details?: Record<string, unknown>
+}
+
+interface ReadingPosition {
+  walk: 'repeat' | 'fresh'
+  phase: 'warm-up' | 'measured' | 'confirmation'
+  /** Counts from 1 across the whole walk. */
+  round: number
+}
+
+export interface ReadingInput extends ReadingPosition {
+  /** By metric name. Pass `undefined` or `null` for a value that couldn't be read. */
+  values: Record<string, number | null | undefined>
+}
+
+export interface Reading extends ReadingPosition {
+  /** `null` means the value is missing. It is never replaced by zero. */
+  values: Record<string, number | null>
+}

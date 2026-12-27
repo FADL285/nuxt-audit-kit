@@ -1,0 +1,108 @@
+import { arch, cpus, platform, release, totalmem } from 'node:os'
+import { resolve } from 'node:path'
+import type { Check } from '../checks/check.js'
+import { type Config, ConfigError } from '../config/load.js'
+import {
+  type CheckSummary,
+  FORMAT_VERSION,
+  type RunFile,
+  type SummaryFile,
+} from '../results/files.js'
+import { createRunFolder, wouldBeTracked, writeJson } from '../results/folder.js'
+import { worstResult } from '../results/result.js'
+import { kitVersion } from '../version.js'
+import { notRun, runCheck } from './run-check.js'
+
+const STOP_SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const
+
+export interface RunRequest {
+  command: string
+  checks: readonly Check[]
+  configFile: string
+  config: Config
+}
+
+/** Runs the checks one after another and saves what happened, also when the run is stopped. */
+export async function run(request: RunRequest): Promise<{ folder: string; summary: SummaryFile }> {
+  const { command, checks, configFile, config } = request
+  refuseAddressWhereOutputIsNeeded(checks, config)
+
+  const interrupt = new AbortController()
+  const onStopSignal = () => {
+    if (!interrupt.signal.aborted) console.error('Stopping and saving what was measured...')
+    interrupt.abort()
+  }
+  for (const name of STOP_SIGNALS) process.on(name, onStopSignal)
+
+  try {
+    const startedAt = new Date()
+    const folder = openRunFolder(config, startedAt)
+    writeJson(folder, 'run.json', {
+      formatVersion: FORMAT_VERSION,
+      command,
+      startedAt: startedAt.toISOString(),
+      configFile: resolve(configFile),
+      config,
+      versions: { kit: kitVersion(), node: process.versions.node },
+      machine: {
+        platform: platform(),
+        release: release(),
+        arch: arch(),
+        cpu: cpus()[0]?.model ?? null,
+        cores: cpus().length,
+        memoryBytes: totalmem(),
+      },
+    } satisfies RunFile)
+
+    const results = await runInOrder(checks, config, interrupt.signal)
+    const summary: SummaryFile = {
+      formatVersion: FORMAT_VERSION,
+      app: config.name,
+      result: worstResult(results.map(({ result }) => result)),
+      checks: results,
+    }
+    writeJson(folder, 'summary.json', summary)
+    return { folder, summary }
+  } finally {
+    for (const name of STOP_SIGNALS) process.off(name, onStopSignal)
+  }
+}
+
+async function runInOrder(checks: readonly Check[], config: Config, interrupted: AbortSignal) {
+  const results: CheckSummary[] = []
+  let blocked: string | undefined
+  for (const check of checks) {
+    if (interrupted.aborted) blocked ??= 'Not run, because the run was stopped.'
+    if (blocked) {
+      results.push(notRun(check, blocked))
+      continue
+    }
+    const { summary, abandoned } = await runCheck(check, config, interrupted)
+    results.push(summary)
+    // It may still be working in the background, which would disturb the next measurement.
+    if (abandoned) blocked = `Not run, because ${check.name} didn't stop when asked.`
+  }
+  return results
+}
+
+function refuseAddressWhereOutputIsNeeded(checks: readonly Check[], config: Config): void {
+  const names = checks.filter((check) => check.needsBuiltOutput).map(({ name }) => name)
+  if ('url' in config.target && names.length > 0) {
+    throw new ConfigError(
+      `target.url: ${names.join(', ')} can't measure an app by its address. Use target.output instead.`,
+    )
+  }
+}
+
+function openRunFolder(config: Config, startedAt: Date): string {
+  let folder: string
+  try {
+    folder = createRunFolder(config.results, config.name, startedAt)
+  } catch (error) {
+    throw new ConfigError(`results: can't create the folder: ${(error as Error).message}`)
+  }
+  if (wouldBeTracked(folder)) {
+    console.error(`Warning: git would track the results in ${config.results}. Ignore that folder.`)
+  }
+  return folder
+}

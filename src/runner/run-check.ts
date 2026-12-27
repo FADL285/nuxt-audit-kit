@@ -1,0 +1,116 @@
+import type { Check, Outcome, Reading } from '../checks/check.js'
+import type { Config } from '../config/load.js'
+import type { CheckSummary } from '../results/files.js'
+import { isResult } from '../results/result.js'
+import { watchClock } from './clock.js'
+import { hideEnvValues } from './hide-env-values.js'
+
+const GRACE_MS = 5000
+
+/** Runs one check, and always comes back with a result. */
+export async function runCheck(
+  check: Check,
+  config: Config,
+  interrupted: AbortSignal,
+): Promise<{ summary: CheckSummary; abandoned: boolean }> {
+  const startedAt = new Date()
+  const start = performance.now()
+  const readings: Reading[] = []
+
+  // The first reason to stop is the one reported.
+  const stopper = new AbortController()
+  const { signal } = stopper
+  const stop = (reason: string) => stopper.abort(reason)
+  const onInterrupt = () => stop('The run was stopped before this check finished.')
+  // An error thrown from an event or a timer doesn't reach the check's promise.
+  const onCrash = (error: unknown) => stop(messageOf(error))
+
+  interrupted.addEventListener('abort', onInterrupt)
+  process.on('uncaughtException', onCrash)
+  const clock = watchClock((seconds) =>
+    stop(`The clock jumped ${seconds} seconds, so the machine probably slept during this check.`),
+  )
+
+  let outcome: Outcome | 'abandoned'
+  try {
+    const work = (async () =>
+      check.measure({
+        config,
+        signal,
+        record: ({ walk, phase, round, values }) => {
+          readings.push({ walk, phase, round, values: markMissing(values) })
+        },
+      }))()
+    outcome = await Promise.race([work, abandonedAfterGrace(signal)])
+  } catch (error) {
+    outcome = invalid(messageOf(error))
+  } finally {
+    clock.stop()
+    process.off('uncaughtException', onCrash)
+    interrupted.removeEventListener('abort', onInterrupt)
+  }
+
+  const abandoned = outcome === 'abandoned'
+  const final = outcome === 'abandoned' || signal.aborted ? invalid(String(signal.reason)) : outcome
+  const { result, reasons, details } = readyToSave(final, config.env)
+  return {
+    abandoned,
+    summary: {
+      name: check.name,
+      result,
+      reasons,
+      startedAt: startedAt.toISOString(),
+      durationMs: Math.round(performance.now() - start),
+      readings,
+      details,
+    },
+  }
+}
+
+export function notRun(check: Check, reason: string): CheckSummary {
+  return {
+    name: check.name,
+    ...invalid(reason),
+    startedAt: new Date().toISOString(),
+    durationMs: 0,
+    readings: [],
+    details: {},
+  }
+}
+
+function invalid(reason: string): Outcome {
+  return { result: 'invalid', reasons: [reason] }
+}
+
+/** An outcome that would break the results files only costs this check its result. */
+function readyToSave(outcome: Outcome, env: readonly string[]): Required<Outcome> {
+  const broken = (reason: string) => ({ ...invalid(reason), details: {} })
+  if (!isResult(outcome?.result)) return broken('The check returned no result, or an unknown one.')
+  if (!Array.isArray(outcome.reasons)) return broken('The check returned no list of reasons.')
+  const { result, reasons, details = {} } = outcome
+  try {
+    return { result, ...hideEnvValues({ reasons, details }, env) }
+  } catch {
+    return broken("The check returned details that can't be saved as JSON.")
+  }
+}
+
+function messageOf(error: unknown): string {
+  return (error instanceof Error && error.message) || String(error)
+}
+
+/** JSON drops `undefined` and has no NaN, so both are written as missing. */
+function markMissing(values: Record<string, number | null | undefined>) {
+  return Object.fromEntries(
+    Object.entries(values).map(([k, v]) => [k, Number.isFinite(v) ? (v as number) : null]),
+  )
+}
+
+/** Gives a stopped check time to clean up, and then stops waiting for it. */
+function abandonedAfterGrace(signal: AbortSignal): Promise<'abandoned'> {
+  return new Promise((resolve) => {
+    signal.addEventListener('abort', () => {
+      setTimeout(resolve, GRACE_MS, 'abandoned').unref()
+    })
+  })
+}
