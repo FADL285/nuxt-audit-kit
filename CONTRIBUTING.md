@@ -24,6 +24,7 @@ Some tests run both checks on the [sample app](sample-app/README.md) and are ski
 | Folder         | Holds                                                                    |
 | -------------- | ------------------------------------------------------------------------ |
 | `src/checks`   | One folder for each check, and the interface they all share (`check.ts`) |
+| `src/browser`  | Opens one page for `try`, and blocks what may write                      |
 | `src/runner`   | Runs checks one after another, and saves what happened                   |
 | `src/target`   | Starts and stops the built app, and guards its connections               |
 | `src/pages`    | Plans the pages of each round, and reads failed data requests            |

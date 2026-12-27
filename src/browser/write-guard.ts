@@ -1,0 +1,102 @@
+import type { Browser, BrowserContext } from 'playwright-core'
+import type { GateWatch } from '../checks/browser-memory/gate.js'
+import { reportWhenLeaving } from './leaving.js'
+import { findWrite, type SentRequest, type Write } from './writes.js'
+
+/**
+ * Ways to send data that Playwright doesn't show, so the browser starts without them. An app has to
+ * do without some of them in other browsers too.
+ */
+export const GUARDED_BROWSER = [
+  '--disable-blink-features=SharedWorker,FetchLaterAPI,WebSocketStream,WebTransport',
+]
+
+/** Never looked up: the gate knows it, and a page may ask for it from https as well. */
+const REPORT_ADDRESS = 'http://nuxt-audit-kit.localhost/'
+
+/**
+ * Stops every request of the browser that may write. It works in three places, because none of them
+ * sees everything:
+ *
+ * - Playwright's routing sees each page's requests, also inside HTTPS. It misses what a page sends
+ *   while it is left, redirects, and a WebSocket in a worker.
+ * - The gate sees all of those, but only in plain HTTP, as an app that the kit starts always uses.
+ * - A script in each page stops what is sent over HTTPS while the page is left.
+ *
+ * What is still missed: a WebSocket that a worker opens over TLS, and a redirect of an
+ * allowed request inside HTTPS.
+ */
+export class WriteGuard implements GateWatch {
+  readonly #blocked = new Map<string, { write: Write; count: number }>()
+
+  /** Each write once, with how often it was tried. */
+  get blocked(): readonly { write: Write; count: number }[] {
+    return [...this.#blocked.values()]
+  }
+
+  stops(request: SentRequest): boolean {
+    if (request.url === REPORT_ADDRESS) {
+      this.#noteReport(request.body)
+      return true
+    }
+    const write = findWrite(request)
+    if (write) this.#note(write)
+    return write !== undefined
+  }
+
+  async newContext(browser: Browser, origin: string): Promise<BrowserContext> {
+    const context = await browser.newContext({
+      // A local app often has a certificate of its own making.
+      ignoreHTTPSErrors: origin.startsWith('https:'),
+      // Playwright doesn't show everything that these send.
+      serviceWorkers: 'block',
+      acceptDownloads: false,
+    })
+    await context.addInitScript(reportWhenLeaving, REPORT_ADDRESS)
+    await context.routeWebSocket(
+      () => true,
+      (socket) => {
+        this.#note({ method: 'WebSocket', address: withoutQuery(socket.url()) })
+        void socket.close({ code: 1001 })
+      },
+    )
+    await context.route(
+      () => true,
+      async (route) => {
+        const request = route.request()
+        const stopped = this.stops({
+          method: request.method(),
+          url: request.url(),
+          headers: request.headers(),
+          body: request.postDataBuffer(),
+        })
+        // Otherwise a stopped form would replace the page with the browser's own error page.
+        const reason = request.isNavigationRequest() ? 'aborted' : 'blockedbyclient'
+        // The page may be gone by now, and then so is the request.
+        await (stopped ? route.abort(reason) : route.continue()).catch(() => {})
+      },
+    )
+    return context
+  }
+
+  #note(write: Write): void {
+    const key = JSON.stringify([write.method, write.address, write.kind, write.operation])
+    const entry = this.#blocked.get(key) ?? { write, count: 0 }
+    entry.count++
+    this.#blocked.set(key, entry)
+  }
+
+  /** Written by a script in the page, so anything can be in it. */
+  #noteReport(body: Buffer | null): void {
+    try {
+      const { method, url } = JSON.parse(String(body))
+      this.#note({ method: String(method).slice(0, 20), address: withoutQuery(String(url)) })
+    } catch {
+      this.#note({ method: 'POST', address: 'an address that the page kept to itself' })
+    }
+  }
+}
+
+function withoutQuery(address: string): string {
+  return address.replace(/[?#].*/s, '')
+}

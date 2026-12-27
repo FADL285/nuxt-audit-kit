@@ -99,6 +99,16 @@ Now run the same command with `NUXT_PUBLIC_SAMPLE_MODE=clean`. The app keeps not
 
    They run one after the other and take a few minutes with a small app. No progress is shown until the end. To run one of them, write its name instead of `all`.
 
+## See what a visitor can do on a page
+
+```sh
+nuxt-audit-kit try nuxt-audit-kit.json /en/contact
+```
+
+`try` measures nothing. It opens one page, scrolls to its end or for at most 20 screens, and lists the page's forms, buttons, fields and links with a way to find each one. It is meant for an agent as much as for you, so text from the page is in quotes and marked as data.
+
+Requests from the browser that may change data are blocked and named, so `try` doesn't send a form or place an order. [How it works](docs/how-it-works.md#what-try-blocks) says what counts as one, and what the kit can't see. The exit code is 0 when the page was shown and 2 when it wasn't.
+
 ## Read the result
 
 | Result    | Meaning                                                          | What to do                                                                     |

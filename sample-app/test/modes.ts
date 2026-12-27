@@ -141,6 +141,26 @@ test('clean mode serves every page, and the pages link to each other', async (t)
   for (const path of FIXED) await visit(page, path)
 })
 
+test('the menu, the note and the form work, and the list goes on', async (t) => {
+  const { origin } = await start(t, 'clean')
+  const { page } = await openPage(origin, '/en/actions')
+  const link = page.getByRole('link', { name: 'Shipping costs' })
+  assert.equal(await link.count(), 0)
+  await page.getByRole('button', { name: 'Menu' }).click()
+  await link.waitFor()
+  await page.getByText('Read the note').click()
+  await page.getByText('The note is open.').waitFor()
+  await page.getByLabel('Name').fill('Ada')
+  await page.getByLabel('Email').fill('ada@shop.test')
+  await page.getByRole('button', { name: 'Send' }).click()
+  await page.getByText('Message 1 was sent.').waitFor()
+
+  const { page: list } = await openPage(origin, '/en/endless')
+  for (const item of ['Item 20', 'Item 40', 'Item 60']) {
+    await list.getByText(item, { exact: true }).scrollIntoViewIfNeeded()
+  }
+})
+
 describe('broken mode', () => {
   test('has a server error on the about page', async (t) => {
     const { origin } = await start(t, 'broken')

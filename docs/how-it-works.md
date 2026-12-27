@@ -80,6 +80,22 @@ This is a safety net with holes. **The kit can't watch or block these connection
 - connections of native add-ons that don't use Node's networking
 - anything behind a proxy or tunnel on your machine, because the app only connects to your machine
 
+## What `try` blocks
+
+`try` opens a page without measuring it. While it does, the browser can't send a request that may change data:
+
+- **Allowed:** GET, HEAD and OPTIONS, and a GraphQL request sent by POST when its body is clearly one plain query.
+- **Blocked and named:** every other method, a GraphQL mutation or subscription, a batch, a persisted query, a body that the kit can't read, and every WebSocket.
+
+It covers `fetch`, XHR, forms, `sendBeacon`, link pings, popups, frames and workers, also while a page is being left. Service workers are turned off. So are shared workers, `fetchLater`, `WebSocketStream` and WebTransport, because their requests can't be seen. An app that needs one of them may behave differently. The browser's HTTP cache is off too.
+
+The kit can't see these:
+
+- **A write by the app's own server.** If opening a page changes something on the server, `try` does that too. Put such a page in `skip`.
+- **A GET that changes data.** It looks like any other read.
+- **A WebSocket that a worker opens over TLS** (`wss:`), to a host in `allowedHosts.browser` or to an app that you started yourself on `https`. Over plain HTTP, which the kit uses for an app that it starts, it is blocked.
+- **A redirect over HTTPS.** When an allowed GraphQL query is redirected, the new address isn't checked. It gets the same query.
+
 ## What the kit can't catch
 
 A `pass` means that no leak was found in what was measured. These stay hidden.
