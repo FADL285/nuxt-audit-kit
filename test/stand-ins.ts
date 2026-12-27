@@ -51,9 +51,11 @@ export async function runCommand(options: {
   const text = typeof config === 'string' ? config : JSON.stringify(config)
   writeFileSync(join(folder, 'config.json'), text)
 
+  // The kit warns about these, so the developer's own ones would change what it prints.
+  const inherited = Object.entries(process.env).filter(([name]) => !name.startsWith('NUXT_'))
   const child = spawn(process.execPath, [options.bin ?? standIns, ...args], {
     cwd: folder,
-    env: { ...process.env, HOME: folder, STAND_INS: checks, ...options.env },
+    env: { ...Object.fromEntries(inherited), HOME: folder, STAND_INS: checks, ...options.env },
   })
   let stdout = ''
   let stderr = ''

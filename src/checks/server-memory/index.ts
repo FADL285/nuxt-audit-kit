@@ -1,9 +1,8 @@
-import { freshAfter, judgeWalks } from '../../growth/judge.js'
 import { GROWTH_LIMITS } from '../../growth/limits.js'
-import { ROUNDS } from '../../growth/settings.js'
 import { describeRefused, firstOf, missesLogin } from '../../pages/data-requests.js'
 import type { Check, CheckContext, Outcome } from '../check.js'
-import { BrokenWalk, type PageNotes, type StatusCounts, walk } from './walk.js'
+import { BrokenWalk, MEMORY_ROUNDS, measureMemory } from '../memory-walks.js'
+import { openWalk, type PageNotes, type StatusCounts } from './walk.js'
 
 const CONCURRENCY = 4
 
@@ -21,7 +20,7 @@ export const serverMemory: Check = {
   ],
   allowedHosts: 'server',
   workload: {
-    rounds: ROUNDS.warmUp + ROUNDS.measured + ROUNDS.confirmation,
+    rounds: MEMORY_ROUNDS,
     pagesPerType: 2,
     concurrency: CONCURRENCY,
   },
@@ -29,36 +28,29 @@ export const serverMemory: Check = {
 }
 
 async function measure(context: CheckContext): Promise<Outcome> {
-  const { config, plan } = context
   const statuses: Record<'repeat' | 'fresh', StatusCounts> = { repeat: {}, fresh: {} }
   // The app runs on the same Node as the kit.
   const notes: PageNotes = { refusedData: {}, uncheckedPages: [] }
   const details = { nodeVersion: process.versions.node, statuses, ...notes }
-  const run = (name: 'repeat' | 'fresh') =>
-    walk({ context, name, concurrency: CONCURRENCY, statuses: statuses[name], notes })
 
   try {
-    const repeat = await run('repeat')
-    const fresh =
-      plan.fresh.length > 0
-        ? await freshAfter(repeat, () => run('fresh'))
-        : config.noFreshPages
-          ? 'none'
-          : 'not-measured'
-    const { result, reason } = judgeWalks(repeat, fresh)
+    const {
+      result,
+      reasons,
+      details: walks,
+    } = await measureMemory(context, {
+      rounds: context.plan,
+      open: (name) => openWalk(context, CONCURRENCY, statuses[name], notes),
+      missedContent: () => missesLogin(notes.refusedData),
+    })
     return {
-      // What was left out may hide a leak, so the rest can't give a `pass` alone.
-      result:
-        result === 'pass' && (plan.freshProblems.length > 0 || missesLogin(notes.refusedData))
-          ? 'warn'
-          : result,
+      result,
       reasons: [
-        reason,
-        ...plan.freshProblems,
+        ...reasons,
         ...describeNotes(notes),
         `Measured with Node ${details.nodeVersion}. If production uses another version, its memory may behave differently.`,
       ],
-      details: { ...details, walks: { repeat, fresh } },
+      details: { ...details, ...walks },
     }
   } catch (error) {
     if (!(error instanceof BrokenWalk)) throw error

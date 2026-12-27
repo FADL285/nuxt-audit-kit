@@ -3,9 +3,10 @@ import { withoutQueries } from '../pages/without-queries.js'
 
 /**
  * A short plain word or number, such as `true` or `3000`, is rarely a secret, and hiding it would
- * garble ordinary text.
+ * garble ordinary text. The same goes for `production`, which the kit's own sentences use.
  */
-const isPlain = (value: string) => value.length < 4 || /^([a-z]{1,7}|\d{1,7})$/i.test(value)
+const isPlain = (value: string) =>
+  value.length < 4 || /^([a-z]{1,7}|\d{1,7})$/i.test(value) || value.trim() === 'production'
 
 /**
  * A message or a page address can quote a variable's value, so it is replaced by the name before
@@ -19,16 +20,26 @@ export function hideEnvValues<T>(data: T, names: readonly string[]): T {
   return JSON.parse(JSON.stringify(data), (_, value) => {
     if (typeof value === 'string') return hide(value)
     if (value === null || typeof value !== 'object' || Array.isArray(value)) return value
-    const items = new Map<string, unknown>()
-    for (const [key, item] of Object.entries(value)) {
-      const hidden = hideInKey(key)
-      let free = hidden
-      // Two page addresses can look the same once their values are hidden.
-      for (let count = 2; items.has(free); count++) free = `${hidden} (${count})`
-      items.set(free, item)
-    }
-    return Object.fromEntries(items)
+    const names = uniqueNames(Object.keys(value), hideInKey)
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [names.get(key), item]))
   })
+}
+
+/**
+ * Two page addresses can look the same once their values are hidden, so they get a number. It
+ * follows their alphabetical order, because the order in which pages answer changes between runs.
+ */
+function uniqueNames(keys: readonly string[], hide: (key: string) => string): Map<string, string> {
+  const names = new Map<string, string>()
+  const taken = new Set<string>()
+  for (const key of keys.toSorted()) {
+    const hidden = hide(key)
+    let free = hidden
+    for (let count = 2; taken.has(free); count++) free = `${hidden} (${count})`
+    taken.add(free)
+    names.set(key, free)
+  }
+  return names
 }
 
 /**
@@ -93,6 +104,16 @@ function hideRanges(
 /** Hides the values first: one with a '?' or '#' would lose its end, and then not be recognised. */
 export function cleanMessage(message: string, names: readonly string[]): string {
   return withoutQueries(hideInMessage(message, names))
+}
+
+/**
+ * For a text that is one address and nothing else. All of its query and its password go, also what
+ * follows a space, which a message can't tell from its own words.
+ */
+export function cleanAddress(address: string, names: readonly string[]): string {
+  const hidden = hideInMessage(address, names).replace(/[?#].*/s, '')
+  // Before the host, only a name and a password can end with an `@`.
+  return withoutQueries(hidden.replace(/^((?:[^/]*\/\/)?)[^/]*@/, '$1'))
 }
 
 /** Also trimmed, because a message may be. */

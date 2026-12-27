@@ -100,7 +100,7 @@ The kit starts the built server with only the variables you name, so a missing n
 - `process.env` in server code, plugins and modules
 - `.env.example`, the README and deployment files
 
-Every name you list must be set before a run, or the check ends as `invalid`. Keep the ones that the running server can't work without. Leave out the ones that only the build needs, and `NODE_ENV` and the ones for the port and host, such as `PORT` and `NITRO_HOST`, which the kit sets. If a variable has a default that works, leave it out and mention it in your summary, so that the developer can add it. The kit ignores a variable that is set but not named here, and doesn't warn about it.
+Every name you list must be set before a run, or the check ends as `invalid`. Keep the ones that the running server can't work without. Leave out the ones that only the build needs, and `NODE_ENV` and the ones for the port and host, such as `PORT` and `NITRO_HOST`, which the kit sets. If a variable has a default that works, leave it out and mention it in your summary, so that the developer can add it. The app doesn't get a variable that is set but not named here. The kit warns about those that start with `NUXT_`, by name only.
 
 Write names only. **Read names from a real `.env` file without showing its values:**
 

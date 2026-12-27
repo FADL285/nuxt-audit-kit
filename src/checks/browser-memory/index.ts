@@ -1,24 +1,14 @@
 import { type Browser, chromium as playwright } from 'playwright-core'
-import {
-  type FreshWalk,
-  freshAfter,
-  judgeWalk,
-  judgeWalks,
-  type Readings,
-  type WalkJudgement,
-} from '../../growth/judge.js'
 import { GROWTH_LIMITS } from '../../growth/limits.js'
-import { ROUNDS } from '../../growth/settings.js'
 import { describeRefused, firstOf, missesLogin } from '../../pages/data-requests.js'
 import { secretNames } from '../../runner/hide-env-values.js'
 import { chromium } from '../../tools/chromium.js'
-import type { Check, CheckContext, Outcome } from '../check.js'
+import type { Check, Outcome } from '../check.js'
+import { MEMORY_ROUNDS, measureMemory } from '../memory-walks.js'
 import { type Gate, openGate } from './gate.js'
-import { orderVisits, type WalkOrder } from './order.js'
-import { type BrowserReading, DataNotes, Tab } from './tab.js'
+import { orderVisits } from './order.js'
+import { DataNotes, Tab } from './tab.js'
 
-const FIRST_ROUNDS = ROUNDS.warmUp + ROUNDS.measured
-const ALL_ROUNDS = FIRST_ROUNDS + ROUNDS.confirmation
 const PAGES_PER_TYPE = 2
 
 export const browserMemory: Check = {
@@ -32,7 +22,7 @@ export const browserMemory: Check = {
     "When the app's address starts with https, the certificates of other hosts aren't checked either.",
   ],
   allowedHosts: 'browser',
-  workload: { rounds: ALL_ROUNDS, pagesPerType: PAGES_PER_TYPE, concurrency: 1 },
+  workload: { rounds: MEMORY_ROUNDS, pagesPerType: PAGES_PER_TYPE, concurrency: 1 },
 
   async measure(context) {
     const order = orderVisits(context.plan, PAGES_PER_TYPE)
@@ -54,21 +44,23 @@ export const browserMemory: Check = {
       browser = await launch(gate)
       context.signal.throwIfAborted()
       const origin = new URL(url).origin
-      const walk = (name: 'repeat' | 'fresh') =>
-        takeWalk(
-          name,
-          order[name],
-          () => Tab.open(browser as Browser, origin, order[name].home, gate, data, secrets),
-          context,
-        )
-
-      const repeat = await walk('repeat')
-      const fresh: FreshWalk = context.config.noFreshPages
-        ? 'none'
-        : order.fresh.rounds.length === 0
-          ? 'not-measured'
-          : await freshAfter(repeat, () => walk('fresh'))
-      return conclude(repeat, fresh, context.plan.freshProblems, gate, data)
+      const outcome = await measureMemory(context, {
+        rounds: { repeat: order.repeat.rounds, fresh: order.fresh.rounds },
+        async open(name) {
+          const { home } = order[name]
+          const tab = await Tab.open(browser as Browser, origin, home, gate, data, secrets)
+          return {
+            async visit(pages) {
+              for (const page of pages) await tab.visit(page)
+            },
+            read: async () => ({ values: await tab.read() }),
+            close: () => tab.close(),
+          }
+        },
+        // Pages may have been empty without their data.
+        missedContent: () => data.blocked.size > 0 || missesLogin(data.refused),
+      })
+      return withNotes(outcome, gate, data)
     } catch (error) {
       // Returned and not thrown, because only a returned outcome can keep the hosts.
       const reason = error instanceof Error ? error.message : String(error)
@@ -78,67 +70,6 @@ export const browserMemory: Check = {
       await close()
     }
   },
-}
-
-async function takeWalk(
-  name: 'repeat' | 'fresh',
-  { rounds }: WalkOrder,
-  open: () => Promise<Tab>,
-  { record }: CheckContext,
-): Promise<WalkJudgement> {
-  const readings: Record<keyof BrowserReading, number[]> = {
-    jsHeap: [],
-    domNodes: [],
-    eventListeners: [],
-  }
-  const tab = await open()
-  const run = async (from: number, to: number) => {
-    for (const [index, pages] of rounds.slice(from, to).entries()) {
-      const round = from + index + 1
-      for (const page of pages) await tab.visit(page)
-      const values = await tab.read()
-      record({ walk: name, phase: phaseOf(round), round, values })
-      for (const metric of Object.keys(readings) as (keyof BrowserReading)[]) {
-        readings[metric].push(values[metric])
-      }
-    }
-    return judgeWalk(readings satisfies Readings)
-  }
-
-  try {
-    const first = await run(0, FIRST_ROUNDS)
-    return first.result === null ? await run(FIRST_ROUNDS, ALL_ROUNDS) : first
-  } finally {
-    await tab.close()
-  }
-}
-
-function phaseOf(round: number) {
-  if (round <= ROUNDS.warmUp) return 'warm-up'
-  return round <= FIRST_ROUNDS ? 'measured' : 'confirmation'
-}
-
-/** The one place that turns both walks into the check's result. */
-function conclude(
-  repeat: WalkJudgement,
-  fresh: FreshWalk,
-  freshProblems: readonly string[],
-  gate: Gate,
-  data: DataNotes,
-): Outcome {
-  const { result, reason } = judgeWalks(repeat, fresh)
-  // Some page types weren't measured with new pages, or pages may have been empty without their
-  // data, so a pass would say too much.
-  const incomplete = freshProblems.length > 0 || data.blocked.size > 0 || missesLogin(data.refused)
-  return withNotes(
-    {
-      result: result === 'pass' && incomplete ? 'warn' : result,
-      reasons: [reason, ...freshProblems],
-      details: { walks: { repeat, fresh } },
-    },
-    gate,
-    data,
-  )
 }
 
 function withNotes({ result, reasons, details }: Outcome, gate: Gate, data: DataNotes): Outcome {

@@ -47,6 +47,8 @@ const lastWords = {
   'prints even more': `cannot open ${secret}${'x'.repeat(4010)}`,
   'prints several lines': `Error: cannot open ${secret}`,
   'prints an address': `Error: [GET] "${address}": 500 Server Error`,
+  'prints an address in an address':
+    'Error: [GET] "https://api.test/x?token=made-up name&next=http://b.test:80" refused me@c.test',
   'prints the end of an address': `[GET] "${address}${'x'.repeat(3980)}": 500 Server Error`,
 }
 if (lastWords[mode]) {

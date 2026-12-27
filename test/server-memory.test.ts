@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, onTestFinished, type TestContext, test, vi } from 'vitest'
 import type { MemoryReading } from '../src/checks/server-memory/memory-reader.js'
 import { PageRequests } from '../src/checks/server-memory/page-requests.js'
-import { refuseBrokenReading } from '../src/checks/server-memory/walk.js'
+import { problemWithReading } from '../src/checks/server-memory/walk.js'
 import { runCommand, tempFolder, validConfig } from './stand-ins.js'
 
 const path = (relative: string) => fileURLToPath(new URL(relative, import.meta.url))
@@ -91,11 +91,11 @@ describe('a run that is broken is invalid', { concurrent: true, timeout: 30_000 
       served: 8,
       open: 0,
     }
-    expect(() => refuseBrokenReading(reading, 8)).not.toThrow()
-    expect(() => refuseBrokenReading({ ...reading, collected: false }, 8)).toThrow(
+    expect(problemWithReading(reading, 8)).toBeUndefined()
+    expect(problemWithReading({ ...reading, collected: false }, 8)).toContain(
       "Garbage collection didn't run",
     )
-    expect(() => refuseBrokenReading({ ...reading, open: 1 }, 8)).toThrow('still open')
+    expect(problemWithReading({ ...reading, open: 1 }, 8)).toContain('still open')
   })
 })
 

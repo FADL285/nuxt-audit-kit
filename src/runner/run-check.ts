@@ -30,6 +30,7 @@ export async function runCheck(
     stopper.abort(reason)
   }
   let targetProblem: string | undefined
+  let endedInRepeatWalk = false
   const onTargetProblem = (reason: string) => {
     targetProblem ??= reason
     stopper.abort(reason)
@@ -68,6 +69,12 @@ export async function runCheck(
           readings.push({ walk, phase, round, values: markMissing(values) })
           targets.checkNow()
           signal.throwIfAborted()
+          const apps = targets.answeredApps()
+          afterPendingEvents(() => {
+            // Once the fresh walk has a reading, the end counts for that walk.
+            if (readings.at(-1)?.walk !== 'repeat') return
+            endedInRepeatWalk ||= apps.some((app) => app.hasEnded())
+          })
         },
       })
     })()
@@ -87,7 +94,7 @@ export async function runCheck(
 
   const abandoned = outcome === 'abandoned'
   let final = outcome === 'abandoned' || signal.aborted ? invalid(String(signal.reason)) : outcome
-  if (outcome !== 'abandoned' && targetProblem && !stopReason) {
+  if (outcome !== 'abandoned' && targetProblem && !stopReason && !endedInRepeatWalk) {
     final = keepEarlierLeak(outcome, targetProblem) ?? final
   }
   const { result, reasons, details } = readyToSave(final, secretNames(config))
@@ -164,6 +171,14 @@ function readyToSave(outcome: Outcome, env: readonly string[]): Required<Outcome
   } catch {
     return broken("The check returned details that can't be saved as JSON.")
   }
+}
+
+/**
+ * An app that ended while the check kept Node busy is only reported once Node looks for events
+ * again. The first callback can still come before that, and the second one can't.
+ */
+function afterPendingEvents(look: () => void): void {
+  setImmediate(() => setImmediate(look))
 }
 
 function messageOf(error: unknown): string {

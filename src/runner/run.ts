@@ -68,6 +68,7 @@ export async function run(request: RunRequest): Promise<FinishedRun> {
     } satisfies RunFile)
 
     await warnAboutMachine(config)
+    warnAboutUnnamedVariables(config)
     markProcessesOfThisRun()
     for (const entry of planned) announce(entry, config)
     const results = await runInOrder(planned, config, interrupt.signal)
@@ -129,6 +130,19 @@ async function warnAboutMachine({ target }: Config): Promise<void> {
   for (const { level, text, fix } of await inspectMachine(port)) {
     if (level !== 'ok') console.error(`Warning: ${[text, fix].filter(Boolean).join('. ')}`)
   }
+}
+
+/** The app doesn't get them, so it may run in another way than the developer expects. */
+function warnAboutUnnamedVariables({ target, env }: Config): void {
+  // The kit didn't start an app at an address, so it can't know what that app got.
+  if ('url' in target) return
+  const unnamed = Object.keys(process.env)
+    .filter((name) => /^NUXT_(?!AUDIT_KIT_)/.test(name) && !env.includes(name))
+    .sort()
+  if (unnamed.length === 0) return
+  console.error(
+    `Warning: the app won't get ${unnamed.join(', ')}, because the config doesn't name ${unnamed.length > 1 ? 'them' : 'it'} in env. Add what the app needs.`,
+  )
 }
 
 function openRunFolder(config: Config, startedAt: Date): string {

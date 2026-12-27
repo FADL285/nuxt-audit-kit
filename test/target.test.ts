@@ -72,6 +72,22 @@ describe('starting the built app', () => {
     expect(answers[0]).not.toHaveProperty('NOT_NAMED')
   })
 
+  test('NUXT_ variables that the config forgot are named, without their values', async () => {
+    const env = { NUXT_NAMED: 'a', NUXT_SECRET: 'made-up-value', NUXT_PUBLIC_MODE: 'made-up-mode' }
+    const result = await runApp({ config: { env: ['APP_MODE', 'NUXT_NAMED'] }, env, visit: '/env' })
+    expect(result.status).toBe(0)
+    expect(result.stderr).toContain(
+      "Warning: the app won't get NUXT_PUBLIC_MODE, NUXT_SECRET, because the config doesn't name them in env.",
+    )
+    expect(result.stderr).not.toMatch(/NUXT_NAMED|NUXT_AUDIT_KIT/)
+    const shown = result.stdout + result.stderr + JSON.stringify(result.summary())
+    expect(shown).not.toContain('made-up')
+
+    const all = Object.keys(env)
+    const named = await runApp({ config: { env: ['APP_MODE', ...all] }, env })
+    expect(named.stderr).not.toContain("the app won't get")
+  })
+
   test('missing variables are reported by name', async () => {
     const result = await runApp({ config: { env: ['APP_MODE', 'MISSING_ONE', 'MISSING_TWO'] } })
     expect(result.status).toBe(2)
@@ -114,6 +130,13 @@ describe('starting the built app', () => {
     expect(result.check()?.reasons[0]).toContain('The app ended by itself (signal SIGTERM)')
   })
 
+  test("a leak isn't kept when Node hears only later that the app ended in its walk", async () => {
+    const result = await runApp({ checks: 'leaks as the app ends unheard' })
+    expect(result.check()?.readings).toHaveLength(29)
+    expect(result.check()?.result).toBe('invalid')
+    expect(result.check()?.reasons[0]).toContain('The app ended by itself (signal SIGKILL)')
+  })
+
   test('an app that ends early is invalid, with what it said', async () => {
     const result = await runApp({ mode: 'exits' })
     expect(result.status).toBe(2)
@@ -148,10 +171,14 @@ describe('starting the built app', () => {
     expect(whole.check()?.reasons[0]).toContain(
       'It said: Error: [GET] "https://api.test/items": 500 Server Error',
     )
+    const nested = await runApp({ mode: 'prints an address in an address' })
+    expect(nested.check()?.reasons[0]).toContain(
+      'It said: Error: [GET] "https://api.test/x" refused me@c.test',
+    )
     const cut = await runApp({ mode: 'prints the end of an address' })
     expect(cut.check()?.reasons[0]).toContain('It said: …')
-    for (const { stdout, stderr, summary } of [whole, cut]) {
-      expect(stdout + stderr + JSON.stringify(summary())).not.toContain('made-up')
+    for (const { stdout, stderr, summary } of [whole, nested, cut]) {
+      expect(stdout + stderr + JSON.stringify(summary())).not.toMatch(/made-up|name&/)
     }
   })
 

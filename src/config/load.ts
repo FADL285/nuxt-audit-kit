@@ -40,7 +40,8 @@ export function loadConfig(path: string): Config {
 function readJson(file: string): unknown {
   let text: string
   try {
-    text = readFileSync(file, 'utf8')
+    // Some editors start a file with a byte order mark, which JSON.parse refuses.
+    text = readFileSync(file, 'utf8').replace(/^\uFEFF/, '')
   } catch (error) {
     throw new ConfigError(`Can't read the config ${file}: ${(error as Error).message}`)
   }

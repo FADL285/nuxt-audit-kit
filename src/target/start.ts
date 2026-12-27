@@ -135,6 +135,11 @@ export class TargetStarter {
     }
   }
 
+  /** The apps that have answered until now, also those that have ended since. */
+  answeredApps(): AppProcess[] {
+    return [...this.#answered]
+  }
+
   /**
    * Stops every app this check started, and says which remote hosts they reached.
    * `null` means unknown: an app at an address doesn't run under the guard.

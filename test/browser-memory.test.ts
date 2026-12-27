@@ -132,6 +132,20 @@ test.each([
   ['No match for /x#access_token=S here', 'No match for /x here'],
   ["can't open https://user:S@a.test/x", "can't open https://a.test/x"],
   ["can't open https://user:S@S@a.test/x", "can't open https://a.test/x"],
+  ["can't open https://user:S S@a.test/x", "can't open https://…a.test/x"],
+  [
+    '[GET] "https://a.test/x?token=S S&next=http://b.test:80" refused me@c.test',
+    '[GET] "https://a.test/x" refused me@c.test',
+  ],
+  ["can't open https://user:S@a.test for b@c.test", "can't open https://a.test for b@c.test"],
+  ['http://localhost:3000 failed in vue@3.5 at x', 'http://localhost:3000 failed in vue@3.5 at x'],
+  ['"http://a.test:80" failed in vue@3.5', '"http://a.test:80" failed in vue@3.5'],
+  ['http://[::1]:3000: failed in vue@3.5', 'http://[::1]:3000: failed in vue@3.5'],
+  ['http://a.test: failed in vue@3.5', 'http://a.test: failed in vue@3.5'],
+  ["can't open https://user.name:S S@a.test/x", "can't open https://…a.test/x"],
+  ["can't open https://user:12 S@a.test/x", "can't open https://…a.test/x"],
+  ['http://a.test:80 failed\nmail b@c.test', 'http://a.test:80 failed\nmail b@c.test'],
+  ['https://a.test failed, mail b@c.test', 'https://a.test failed, mail b@c.test'],
   ['Is "it" there? No #1', 'Is "it" there? No #1'],
 ])('%s is shown without its query', (text, expected) => {
   expect(withoutQueries(text)).toBe(expected)
