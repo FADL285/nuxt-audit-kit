@@ -95,6 +95,18 @@ const PAGES: Record<string, string> = {
     offer('later', () => { setTimeout(() => { location.href = '/quiet' }, 1200); return 'done' })
     offer('login', () => { location.href = location.origin.replace('//', '//ada:made-up-password@') + '/quiet'
       return new Promise(() => {}) })
+    offer('hook', () => { setTimeout(() => { location.href = '/hook/PRIVATE-PATH?token=S' }); return 'done' })
+    // Moves on while the page is being listed: the embedded pages are counted after the title is read.
+    offer('sort', () => {
+      const all = document.querySelectorAll.bind(document)
+      document.querySelectorAll = (css) => {
+        if (css === 'iframe' && !location.search) {
+          history.pushState({}, '', '?sort=new')
+          document.title = 'Sorted'
+        }
+        return all(css)
+      }
+    })
     offer('nothing', () => {})
     offer('broken', () => { throw new Error('no') })
     offer('hostile', () => ({ ['"\\n${TRAP}']: '"\\n${TRAP}\u2028\u202e', secret: 'made-up-secret', number: 1234567890 }), {
@@ -105,6 +117,11 @@ const PAGES: Record<string, string> = {
   '/late-tool': `<title>Late</title><div style="height: 2500px">Long</div><script>
     addEventListener('scroll', () => document.modelContext.registerTool(
       { name: 'late', description: 'Late', execute: () => 'found' }), { once: true })</script>`,
+  '/hook/PRIVATE-PATH': '<title>Hook</title>',
+  '/scroll-away': `<title>Away</title><div style="height: 2500px">Long</div><script>
+    addEventListener('scroll', () => { history.pushState({}, '', '/quiet') }, { once: true })
+    document.modelContext.registerTool({ name: 'act', description: 'Acts', execute: () => 'acted' })
+  </script>`,
   '/off': '<title>Off</title><p>Nothing here</p>',
   '/error': `<script>window.useNuxtApp = () => ({ $router: { options: { history: { base: '' } } },
     payload: { error: { statusCode: 500, message: 'Broken' } }, hook() {} })</script>`,
@@ -339,6 +356,44 @@ describe('on made-up pages', () => {
       expect(stdout).not.toMatch(/ada|made-up-password/)
     },
   )
+
+  test('scrolling that leads to a skipped page ends before the tool', LIMIT, async ({ expect }) => {
+    for (const more of [['--tool', 'act'], []]) {
+      const config = { skip: ['/quiet'] }
+      const { status, stdout } = await tryPage('/scroll-away', { url }, config, {}, more)
+      expect(status, stdout).toBe(2)
+      expect(stdout).toContain('Scrolling leads to /quiet, which is in the skip list.')
+      expect(stdout).not.toContain('tool')
+    }
+  })
+
+  test('scrolling that leads to another page is shown', LIMIT, async ({ expect }) => {
+    const { status, stdout } = await tryPage('/scroll-away', { url }, {}, {}, ['--tool', 'act'])
+    expect(status, stdout).toBe(0)
+    expect(stdout).toContain('Opened "/scroll-away", which led to "/quiet".')
+    expect(stdout).not.toContain('It led to')
+  })
+
+  test(
+    'a page that a tool changes while it is listed is listed again',
+    LIMIT,
+    async ({ expect }) => {
+      const { status, stdout } = await tryPage('/tools', { url }, {}, {}, ['--tool', 'sort'])
+      expect(status, stdout).toBe(0)
+      expect(stdout).toContain('Its title is "Sorted".')
+      expect(stdout).not.toMatch(/It led to|sort=/)
+    },
+  )
+
+  test('a secret address that a tool leads to is hidden', LIMIT, async ({ expect }) => {
+    const secret = { HOOK: '/hook/PRIVATE-PATH?token=S' }
+    const more = ['--tool', 'hook']
+    const { status, stdout } = await tryPage('/tools', { url }, { env: ['HOOK'] }, secret, more)
+    expect(status, stdout).toBe(0)
+    expect(stdout).toContain('Its title is "Hook".')
+    expect(stdout).toMatch(/It led to ".*\[HOOK\]"/)
+    expect(stdout).not.toContain('PRIVATE-PATH')
+  })
 
   test.for(['hostile', 'long'])(
     'the tool %s stays inside quotes',
