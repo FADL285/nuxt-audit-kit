@@ -1,5 +1,5 @@
 import type { PageTool, ToolOutcome } from '../browser/page-tools.js'
-import { hideEnvValues } from '../runner/hide-env-values.js'
+import { cleanAddress, cleanMessage, hideEnvValues } from '../runner/hide-env-values.js'
 
 /** A page with more of these is not one that an agent can use either. */
 const MOST_TOOLS = 50
@@ -24,18 +24,22 @@ export function describeTools(tools: PageTool[], secrets: readonly string[]): st
   return lines
 }
 
-export function describeOutcome(outcome: ToolOutcome, secrets: readonly string[]): string {
+export function describeOutcome(
+  outcome: ToolOutcome,
+  movedTo: string | undefined,
+  secrets: readonly string[],
+): string {
   const name = quoteData(outcome.name, secrets)
   if (outcome.kind === 'missing') return `The page has no tool ${name}, so none was called.`
-  const { movedTo } = outcome
-  const moved = movedTo === undefined ? '' : ` It led to ${quoteData(movedTo, secrets)}.`
+  const address = movedTo && cleanAddress(movedTo, secrets)
+  const moved = address ? ` It led to ${quoteData(address, secrets)}.` : ''
   const after = `${moved} What follows is the page after that.`
   if (outcome.kind === 'failed') {
     const { reason } = outcome
     const hint = reason.startsWith('Timeout')
       ? ' It may be waiting for a visitor to send a form.'
       : ''
-    return `Called the tool ${name}, which didn't work: ${quoteData(reason, secrets)}.${hint}${after}`
+    return `Called the tool ${name}, which didn't work: ${quoteData(cleanMessage(reason, secrets), secrets)}.${hint}${after}`
   }
   const { answer } = outcome
   const said =
@@ -50,8 +54,13 @@ export function describeOutcome(outcome: ToolOutcome, secrets: readonly string[]
  * that can't be seen are escaped, because they could hide or reorder text.
  */
 function quoteData(data: unknown, secrets: readonly string[]): string {
-  // Twice, because a number can be a secret too, and is no text before this.
-  const hidden = hideEnvValues(JSON.stringify(hideEnvValues(data, secrets)), secrets)
+  // A number can be a secret too. Its name then takes its place as text, so that this stays JSON.
+  const text = JSON.stringify(data, (_, value) => {
+    const hidden = typeof value === 'number' ? hideEnvValues(String(value), secrets) : ''
+    return typeof value === 'number' && hidden !== String(value) ? hidden : value
+  })
+  // Again at the end, for object keys that are plain words.
+  const hidden = hideEnvValues(JSON.stringify(hideEnvValues(JSON.parse(text), secrets)), secrets)
   const shown =
     hidden.length > LONGEST_DATA ? JSON.stringify(`${hidden.slice(0, LONGEST_DATA)}…`) : hidden
   return shown.replace(/[\p{C}\p{Zl}\p{Zp}]/gu, (character) =>

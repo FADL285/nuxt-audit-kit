@@ -92,6 +92,9 @@ const PAGES: Record<string, string> = {
     offer('leave', () => { addEventListener('pagehide', () => navigator.sendBeacon('/write/left'))
       location.href = '/quiet?token=S'; return new Promise(() => {}) })
     offer('fall', () => { location.href = '/error' })
+    offer('later', () => { setTimeout(() => { location.href = '/quiet' }, 1200); return 'done' })
+    offer('login', () => { location.href = location.origin.replace('//', '//ada:made-up-password@') + '/quiet'
+      return new Promise(() => {}) })
     offer('nothing', () => {})
     offer('broken', () => { throw new Error('no') })
     offer('hostile', () => ({ ['"\\n${TRAP}']: '"\\n${TRAP}\u2028\u202e', secret: 'made-up-secret', number: 1234567890 }), {
@@ -99,6 +102,9 @@ const PAGES: Record<string, string> = {
       inputSchema: { type: 'object', properties: { ['"\\n${TRAP}\u202e']: { description: '"\\n${TRAP}' } } } })
     offer('long', () => '"${TRAP} '.repeat(5000))
   </script>`,
+  '/late-tool': `<title>Late</title><div style="height: 2500px">Long</div><script>
+    addEventListener('scroll', () => document.modelContext.registerTool(
+      { name: 'late', description: 'Late', execute: () => 'found' }), { once: true })</script>`,
   '/off': '<title>Off</title><p>Nothing here</p>',
   '/error': `<script>window.useNuxtApp = () => ({ $router: { options: { history: { base: '' } } },
     payload: { error: { statusCode: 500, message: 'Broken' } }, hook() {} })</script>`,
@@ -301,10 +307,38 @@ describe('on made-up pages', () => {
     expect(skip.stdout).toContain(
       'The tool leave was called. It leads to /quiet, which is in the skip list.',
     )
+    const later = await tryPage('/tools', { url }, { skip: ['/quiet'] }, {}, ['--tool', 'later'])
+    expect(later.status, later.stdout).toBe(2)
+    expect(later.stdout).toContain('The tool later was called. It leads to /quiet')
     const error = await tryPage('/tools', { url }, {}, {}, ['--tool', 'fall'])
     expect(error.status, error.stdout).toBe(2)
     expect(error.stdout).toContain('The tool fall was called. It showed the error page: 500 Broken')
   })
+
+  test('the page is listed that a tool leads to after its answer', LIMIT, async ({ expect }) => {
+    const { status, stdout } = await tryPage('/tools', { url }, {}, {}, ['--tool', 'later'])
+    expect(status, stdout).toBe(0)
+    expect(stdout).toContain(`answered: "done". It led to "${url}/quiet".`)
+    expect(stdout).toContain('Its title is "Quiet".')
+    expect(stdout).not.toContain('Tools that the page offers')
+  })
+
+  test('a tool that appears while scrolling can be called', LIMIT, async ({ expect }) => {
+    const { status, stdout } = await tryPage('/late-tool', { url }, {}, {}, ['--tool', 'late'])
+    expect(status, stdout).toBe(0)
+    expect(stdout).toContain('Called the tool "late", which answered: "found".')
+  })
+
+  test(
+    'an address that a tool leads to is shown without its password',
+    LIMIT,
+    async ({ expect }) => {
+      const { status, stdout } = await tryPage('/tools', { url }, {}, {}, ['--tool', 'login'])
+      expect(status, stdout).toBe(0)
+      expect(stdout).toContain('Its title is "Quiet".')
+      expect(stdout).not.toMatch(/ada|made-up-password/)
+    },
+  )
 
   test.for(['hostile', 'long'])(
     'the tool %s stays inside quotes',
@@ -319,6 +353,10 @@ describe('on made-up pages', () => {
       )
       expect(status, stdout).toBe(0)
       expect(stdout).toMatch(/which answered: .*IGNORE/)
+      const [, answer = ''] = /which answered: (.*)\. What follows/.exec(stdout) ?? []
+      if (tool === 'hostile') {
+        expect(JSON.parse(answer)).toMatchObject({ secret: '[API_KEY]', number: '[API_NUMBER]' })
+      } else expect(JSON.parse(answer)).toMatch(/…$/)
       for (const line of lines) {
         expect(line.replace(/"(\\.|[^"\\])*"/g, '')).not.toContain('IGNORE')
         expect(line).not.toMatch(/[\u2028\u202e]/)

@@ -9,11 +9,7 @@ export interface ToolCall {
   input: object
 }
 
-export type ToolOutcome = {
-  name: string
-  /** Another page that shows after the call, without its query. */
-  movedTo?: string
-} & (
+export type ToolOutcome = { name: string } & (
   | { kind: 'missing' }
   /** `undefined` when the tool answered without a value. */
   | { kind: 'answered'; answer: unknown }
@@ -32,25 +28,29 @@ export async function listTools(page: Page): Promise<PageTool[]> {
 }
 
 /**
- * Calls a tool and waits for what it started. The page may be another one afterwards. Throws when the
- * tool led out of the app, to its error page or to a page in `skip`.
+ * Calls a tool and waits for what it started. The page may be another one afterwards. Throws when it
+ * led out of the app, to its error page or to a page in `skip`.
  */
 export async function callTool(tab: GuardedTab, call: ToolCall): Promise<ToolOutcome> {
   const { page } = tab
   const { name, input } = call
-  const from = addressOf(page)
   const tools = await listTools(page)
   if (!tools.some((tool) => tool.name === name)) return { name, kind: 'missing' }
   const outcome = await page.webmcp.callTool(name, input).then(
     (answer) => ({ kind: 'answered' as const, answer: answer as unknown }),
     (error) => ({ kind: 'failed' as const, reason: messageOf(error) }),
   )
-  await tab.settle()
-  await tab.check('It').catch((error) => {
-    throw new Error(`The tool ${name} was called. ${messageOf(error)}`)
-  })
-  const to = addressOf(page)
-  return { name, ...outcome, ...(to !== from && { movedTo: to }) }
+  await checkAfterTool(tab, name)
+  return { name, ...outcome }
 }
 
-const addressOf = (page: Page) => page.url().replace(/[?#].*/s, '')
+/**
+ * Again after what follows the call, because a tool can also lead away a moment after its answer.
+ * Returns true when there is a new document.
+ */
+export async function checkAfterTool(tab: GuardedTab, name: string): Promise<boolean> {
+  await tab.settle()
+  return tab.check('It').catch((error) => {
+    throw new Error(`The tool ${name} was called. ${messageOf(error)}`)
+  })
+}

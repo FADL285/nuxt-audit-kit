@@ -2,6 +2,7 @@ import { type Control, listControls, type PageControls } from '../browser/contro
 import { type Guarded, type OpenedPage, withGuardedPage } from '../browser/guarded-page.js'
 import {
   callTool,
+  checkAfterTool,
   listTools,
   type PageTool,
   type ToolCall,
@@ -36,6 +37,8 @@ interface Sight extends OpenedPage {
   tools: PageTool[]
   /** Only when a tool was asked for. */
   called?: ToolOutcome
+  /** The page that shows after the call, when it is another one. */
+  movedTo?: string
 }
 
 export const tryCommand: Command = {
@@ -62,21 +65,36 @@ export const tryCommand: Command = {
     const secrets = secretNames(config)
     const seen = await withGuardedPage(config, async (tab): Promise<Sight> => {
       const opened = await tab.open(path)
-      const called = call && (await callTool(tab, call))
-      const scrolled = await scrollToEnd(tab.page, () => tab.settle(), MOST_SCREENS)
-      await scrollToTop(tab.page)
-      return {
-        ...opened,
-        scrolled,
+      const scroll = async () => {
+        const scrolled = await scrollToEnd(tab.page, () => tab.settle(), MOST_SCREENS)
+        await scrollToTop(tab.page)
+        return scrolled
+      }
+      const list = async () => ({
         controls: await listControls(tab.page, secrets),
         tools: await listTools(tab.page),
-        ...(called && { called }),
+      })
+      const scrolled = await scroll()
+      if (!call) return { ...opened, scrolled, ...(await list()) }
+
+      // After scrolling, because some of a page's tools only appear on the way.
+      const from = withoutQuery(tab.page.url())
+      const called = await callTool(tab, call)
+      for (;;) {
+        const at = withoutQuery(tab.page.url())
+        const seen = { ...opened, called, scrolled: await scroll(), ...(await list()) }
+        const isNew = await checkAfterTool(tab, call.name)
+        // It moved on in the meantime, and this would list a page that is gone.
+        if (isNew || withoutQuery(tab.page.url()) !== at) continue
+        return at === from ? seen : { ...seen, movedTo: at }
       }
     })
     console.log(new Printer(config).page(path, seen).join('\n'))
     return exitCodeOf(seen)
   },
 }
+
+const withoutQuery = (address: string) => address.replace(/[?#].*/s, '')
 
 /** Prints each step as soon as it is done, so that they are there even if the page breaks later. */
 async function replayOnce(config: Config, scenario: Scenario): Promise<number> {
@@ -235,7 +253,8 @@ class Printer {
         ? [
             ...this.opened(path, sight),
             // The title was read after the call, when another page can be showing.
-            describeOutcome(sight.called, this.#secrets) + this.#title(sight.controls.title),
+            describeOutcome(sight.called, sight.movedTo, this.#secrets) +
+              this.#title(sight.controls.title),
           ]
         : this.opened(path, sight, sight.controls.title)),
       ...(sight.scrolled ? [describeScroll(sight.scrolled)] : []),
