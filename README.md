@@ -14,6 +14,10 @@ npm install
 
 This also turns on the Git hook that scans for secrets before each push.
 
+## Results
+
+Each run gets its own folder with `run.json`, `summary.json` and `report.html`. The report explains the result, works offline, and opens by itself when you run the command in a terminal. Add `--no-open` to stop that. It never opens in CI.
+
 ## Commands
 
 | Task                         | Command                                   |

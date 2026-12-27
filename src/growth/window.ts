@@ -1,7 +1,9 @@
 import { NOISE_FACTOR } from './settings.js'
 
 export interface Window {
-  /** Median of the last three readings minus the median of the first three. */
+  /** Median of the first three readings. */
+  start: number
+  /** Median of the last three readings minus `start`. */
   growth: number
   /** Theil-Sen slope: the median change per round over every pair of readings. */
   slope: number
@@ -15,7 +17,8 @@ export interface Window {
 }
 
 export function measureWindow(readings: readonly number[], floor: number): Window {
-  const growth = median(readings.slice(-3)) - median(readings.slice(0, 3))
+  const start = median(readings.slice(0, 3))
+  const growth = median(readings.slice(-3)) - start
   const slope = median(
     readings.flatMap((from, i) => readings.slice(i + 1).map((to, gap) => (to - from) / (gap + 1))),
   )
@@ -27,7 +30,7 @@ export function measureWindow(readings: readonly number[], floor: number): Windo
 
   const passed = [growth, rise].filter((value) => value > threshold).length
   const shape = passed === 2 ? 'grown' : passed === 1 ? 'borderline' : 'flat'
-  return { growth, slope, rise, noise, threshold, shape }
+  return { start, growth, slope, rise, noise, threshold, shape }
 }
 
 function median(values: readonly number[]): number {

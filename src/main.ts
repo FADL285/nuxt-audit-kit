@@ -54,6 +54,7 @@ ${rows.map(([left = '', right]) => `  ${left.padEnd(width)}  ${right}`).join('\n
 Options
   -h, --help     Show this help
   -v, --version  Show the version
+  --no-open      Don't open the report page after a run
 
 Exit codes
   0  pass or warn

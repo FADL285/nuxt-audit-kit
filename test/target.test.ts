@@ -247,6 +247,7 @@ describe('remote hosts', () => {
       details: { answers: ['200 hello'] },
       remoteHosts: { used: [host], blocked: [] },
     })
+    expect(result.report()).toMatch(new RegExp(`Remote hosts used</h3>.*<li>${host}</li>`, 's'))
   })
 
   test('a host listed only for the other check is blocked', async () => {
@@ -258,6 +259,9 @@ describe('remote hosts', () => {
       result: 'invalid',
       remoteHosts: { used: [], blocked: [host] },
     })
+    expect(result.report()).toMatch(new RegExp(`Blocked hosts</h3>.*<li>${host}</li>`, 's'))
+    expect(result.report()).toContain(`If the app needs ${host}, add it`)
+    expect(result.report()).not.toContain('Write the real host there')
     expect(result.check()?.reasons[0]).toContain(`tried to connect to ${host}`)
     expect(result.check()?.reasons[0]).toContain('allowedHosts.server')
     expect(requests).not.toContain('/no')
@@ -286,7 +290,9 @@ describe('remote hosts', () => {
     expect(reason).toContain(`tried to connect to [API_HOST]:${port}`)
     expect(reason).toContain('[API_HOST] is the value of your variable API_HOST')
     expect(unlisted.check()?.remoteHosts?.blocked).toEqual([`[API_HOST]:${port}`])
-    expect(unlisted.stdout + JSON.stringify(unlisted.summary())).not.toContain('api.test')
+    expect(unlisted.report()).toContain('Write the real host there, not [API_HOST].')
+    const shown = unlisted.stdout + JSON.stringify(unlisted.summary()) + unlisted.report()
+    expect(shown).not.toContain('api.test')
   })
 
   test('a redirect to an unlisted host is blocked', async () => {

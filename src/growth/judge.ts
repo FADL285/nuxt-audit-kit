@@ -1,7 +1,6 @@
+import { type Result, worstResult } from '../results/result.js'
 import { METRICS, type Metric, ROUNDS } from './settings.js'
 import { measureWindow, type Window } from './window.js'
-
-export type Result = 'pass' | 'warn' | 'fail' | 'invalid'
 
 /** Every reading of a walk in order, warm-up included. A missing reading is `null`, never zero. */
 export type Readings = Partial<Record<Metric, readonly (number | null)[]>>
@@ -23,8 +22,6 @@ export interface WalkJudgement extends Judgement<Result | null> {
 
 /** `not-measured`: too few fresh pages. `none`: the config says the app has no fresh pages. */
 export type FreshWalk = WalkJudgement | 'not-measured' | 'none'
-
-const WORST_FIRST = ['fail', 'invalid', 'warn', 'pass'] as const
 
 /**
  * Judges one walk. Call it after the measured rounds. If the result is `null`, run the
@@ -54,7 +51,7 @@ export function judgeWalk(readings: Readings): WalkJudgement {
 export function judgeWalks(repeat: WalkJudgement, fresh: FreshWalk): Judgement {
   const walks = [finish('Repeat walk', repeat), finishFresh(fresh)]
   return {
-    result: worst(walks.map((walk) => walk.result)),
+    result: worstResult(walks.map((walk) => walk.result)),
     reason: walks.map((walk) => walk.reason).join(' '),
   }
 }
@@ -68,7 +65,7 @@ function worstMetric(metrics: readonly MetricJudgement[]): Result | null {
   }
   const results = metrics.map((metric) => metric.result)
   if (results.includes(null) && !results.includes('invalid')) return null
-  return worst(results)
+  return worstResult(results.filter((result) => result !== null))
 }
 
 function judgeMetric(
@@ -161,8 +158,4 @@ function finishFresh(fresh: FreshWalk): Judgement {
 
 function isReading(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0
-}
-
-function worst(results: readonly (Result | null)[]): Result {
-  return WORST_FIRST.find((result) => results.includes(result)) ?? 'invalid'
 }

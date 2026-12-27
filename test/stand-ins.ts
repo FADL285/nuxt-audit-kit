@@ -65,6 +65,7 @@ export async function runCommand(options: {
     runs: (root = 'results') =>
       existsSync(join(folder, root, 'shop')) ? readdirSync(join(folder, root, 'shop')) : [],
     runFile: () => read('run.json') as RunFile,
+    report: () => readFileSync(join(runFolder, 'report.html'), 'utf8'),
     summary: () => read('summary.json') as SummaryFile,
   }
 }

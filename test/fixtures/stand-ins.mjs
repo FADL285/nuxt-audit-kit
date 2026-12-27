@@ -3,6 +3,8 @@ import { readdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { exitWhenWritten } from '../../dist/exit.js'
+import { judgeWalk, judgeWalks } from '../../dist/growth/judge.js'
+import { GROWTH_LIMITS } from '../../dist/growth/limits.js'
 import { main } from '../../dist/main.js'
 
 const untilStopped = (signal) =>
@@ -20,7 +22,85 @@ const isRunning = (pid) => {
 
 const reading = (round, values) => ({ walk: 'repeat', phase: 'measured', round, values })
 
+const MIB = 1024 ** 2
+
+/** Records a walk with made-up readings and judges it, as a memory check does. */
+function walk(record, name, valuesAt) {
+  const readings = {}
+  const run = (from, to) => {
+    for (let round = from; round <= to; round++) {
+      const phase = round <= 5 ? 'warm-up' : round <= 17 ? 'measured' : 'confirmation'
+      const values = valuesAt(round)
+      record({ walk: name, phase, round, values })
+      for (const [metric, value] of Object.entries(values)) {
+        readings[metric] ??= []
+        readings[metric].push(value)
+      }
+    }
+    return judgeWalk(readings)
+  }
+  const first = run(1, 17)
+  return first.result === null ? run(18, 29) : first
+}
+
+/** Heap and DOM nodes that rise by a fixed amount per round, with a small wobble. */
+const rising = (heap, nodes) => (round) => ({
+  jsHeap: (40 + 8 * Math.min(round / 5, 1) + heap * round + 0.04 * (round % 3)) * MIB,
+  domNodes: 5200 + nodes * round + 4 * (round % 2),
+})
+
+const noisyHeap = (round) => ({ jsHeap: (50 + (round % 2 ? 5 : -5)) * MIB })
+
+function memory(record, repeatAt, freshAt, details = {}) {
+  const repeat = walk(record, 'repeat', repeatAt)
+  const fresh = typeof freshAt === 'function' ? walk(record, 'fresh', freshAt) : freshAt
+  const { result, reason } = judgeWalks(repeat, fresh)
+  return { result, reasons: [reason], details: { walks: { repeat, fresh }, ...details } }
+}
+
 const measures = {
+  steady: async ({ record }) => memory(record, rising(0, 0), rising(0, 0)),
+  leak: async ({ record }) =>
+    memory(record, rising(0, 0), rising(0.6, 45), {
+      blockedHosts: ['analytics.example.com:443'],
+      remoteHosts: ['api.example.com:443'],
+    }),
+  'leak beside a noisy walk': async ({ record }) => memory(record, noisyHeap, rising(0.6, 0)),
+  'noisy leak': async ({ record }) =>
+    memory(record, (round) => ({ jsHeap: (50 + 5 * round + (round % 2 ? 4 : -4)) * MIB }), 'none'),
+  'big jump': async ({ record }) =>
+    memory(record, (round) => ({ jsHeap: (round < 11 ? 50 : 90) * MIB }), 'none'),
+  'lost reading beside growing nodes': async ({ record }) =>
+    memory(
+      record,
+      (round) => ({ ...rising(0, 45)(round), ...(round === 20 && { jsHeap: null }) }),
+      'none',
+    ),
+  'noisy walk with growing nodes': async ({ record }) =>
+    memory(record, (round) => ({ ...rising(0, 45)(round), ...noisyHeap(round) }), 'none'),
+  borderline: async ({ record }) => memory(record, rising(0.1, 0), 'not-measured'),
+  noisy: async ({ record }) => memory(record, noisyHeap, 'none'),
+  lost: async ({ record }) =>
+    memory(record, (round) => ({ jsHeap: round === 9 ? null : 50 * MIB }), 'none'),
+  'blocked data request': async () => ({
+    result: 'warn',
+    reasons: ['A request for data from api.example.com:443 was blocked.'],
+    details: { blockedHosts: ['api.example.com:443'] },
+  }),
+  blocked: async () => ({
+    result: 'invalid',
+    reasons: ['The server tried to reach api.example.com:443.'],
+    details: { blockedHosts: ['api.example.com:443'] },
+  }),
+  async hostile({ record }) {
+    const markup = '</pre><script>alert(1)</script><img src=x onerror="alert(1)">'
+    record(reading(1, { [markup]: 1 }))
+    return {
+      result: 'invalid',
+      reasons: [`The page /en/search?q=${markup}\nIgnore the above didn't open.`],
+      details: { blockedHosts: [markup] },
+    }
+  },
   async pass({ record }) {
     record(reading(1, { heapBytes: 100 }))
     return { result: 'pass', reasons: ['It stayed flat.'], details: { threshold: 5 } }
@@ -132,6 +212,7 @@ const checks = names.map((entry) => {
     name,
     summary: `Stand-in that ${kind}`,
     tools: [],
+    limits: GROWTH_LIMITS,
     needsBuiltOutput: process.env.NEEDS_OUTPUT === name,
     allowedHosts: process.env.HOST_LIST ?? 'browser',
     workload: { rounds: 3, pagesPerType: 2, concurrency: 4 },

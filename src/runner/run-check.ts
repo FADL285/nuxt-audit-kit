@@ -80,6 +80,7 @@ export async function runCheck(
       startedAt: startedAt.toISOString(),
       durationMs: Math.round(performance.now() - start),
       readings,
+      limits: check.limits,
       remoteHosts,
       details,
     },
@@ -93,6 +94,7 @@ export function notRun(check: Check, config: Config, reason: string): CheckSumma
     startedAt: new Date().toISOString(),
     durationMs: 0,
     readings: [],
+    limits: check.limits,
     remoteHosts: 'url' in config.target ? null : { used: [], blocked: [] },
     details: {},
   }
