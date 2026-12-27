@@ -61,6 +61,13 @@ const PAGES: Record<string, string> = {
     <select aria-label="Size"><option value="1">Small</option><option value="2"> Very
       large </option></select>
     <input aria-label="Name" onkeydown="if (event.key === 'Enter') more.hidden = false">
+    <input aria-label="Locked" disabled>
+    <a href="/gone">Gone</a> <a href="/broken">Broken</a>
+    <button onclick="location.href = location.origin.replace('//', '//visitor:made-up-word@') + '/next'">Named</button>
+    <button onclick="more.hidden = false
+      new WebSocket(location.origin.replace('http://', 'ws://visitor:made-up-word@') + '/live')">Live</button>
+    <button onclick="inner.style.display = ''">Inner</button>
+    <p id="outer">Outer <span id="inner" style="display: none">inner words</span></p>
     <p id="always">Always here</p><p id="more" hidden>More text</p><p id="late" hidden>Late</p>`,
   // Its scripts start late, as in an app that a plain link loads again.
   '/next': `<title>Next</title><button>Go</button><p id="gone">Here</p>
@@ -75,6 +82,32 @@ const PAGES: Record<string, string> = {
   '/frame': `<button onclick="more.hidden = false">More</button><p id="more" hidden>More text</p>
     <iframe src="/logout?framed"></iframe>`,
   '/away': 'Moved',
+  // Answered with a status that says something else.
+  '/gone': '<p id="more">More text</p>',
+  '/broken': '<p id="more">More text</p>',
+  // What is expected comes by itself, while the button can't be used yet and does nothing.
+  '/slow': `<button disabled>Go</button><p id="more" hidden>More text</p><script>
+    setTimeout(() => { more.hidden = false
+      setTimeout(() => { document.querySelector('button').disabled = false }, 500) }, 2500)</script>`,
+  // The same, but the button is covered.
+  '/covered': `<div style="position: relative"><button>Go</button>
+      <div id="cover" style="position: absolute; inset: 0">Cover</div></div>
+    <p id="more" hidden>More text</p><script>
+    setTimeout(() => { more.hidden = false
+      setTimeout(() => { cover.remove() }, 500) }, 2500)</script>`,
+  // The bar covers the button when it is scrolled only as far as it has to be.
+  '/bars': `<div style="position: fixed; inset: 0 0 auto; height: 90px; background: red">Bar</div>
+    <div style="position: fixed; inset: auto 0 0; height: 90px; background: red">Bar</div>
+    <div style="height: 2500px">Long</div>
+    <button onmouseenter="more.hidden = false">Menu</button><p id="more" hidden>More text</p>
+    <div style="height: 2500px">Long</div>`,
+  // The visitor is led away a little after the click.
+  '/drift': `<button onclick="more.hidden = false
+      setTimeout(() => history.pushState({}, '', '/logout'), 1500)
+      setTimeout(() => { late.hidden = false; go.disabled = false }, 2500)">Leave</button>
+    <button id="go" disabled onclick="last.hidden = false">Go</button>
+    <p id="more" hidden>More</p><p id="late" hidden>Late</p><p id="last" hidden>Last</p>`,
+  '/plain': '<script>window.useNuxtApp = undefined</script><a href="/next">Next</a>',
   '/long': '<div style="height: 2500px">Long</div><p>The end</p>',
   '/stuck': `<div style="height: 2500px">Long</div>
     <script>addEventListener('scroll', () => scrollTo(0, 0))</script>`,
@@ -92,6 +125,7 @@ beforeAll(async () => {
     if (request.url === '/away') {
       return void response.writeHead(302, { location: '/logout?moved' }).end()
     }
+    response.statusCode = { '/gone': 404, '/broken': 500 }[request.url ?? ''] ?? 200
     response.setHeader('content-type', 'text/html; charset=utf-8')
     response.end(`<!doctype html>${NUXT}<body>${PAGES[request.url ?? ''] ?? ''}`)
   })
@@ -136,6 +170,82 @@ describe.concurrent('on made-up pages', () => {
     )
     expect(stdout).not.toContain('token')
   })
+
+  test('an address is shown without its user name and password', LIMIT, async ({ expect }) => {
+    const steps = [{ click: button('Named') }, { expect: button('Go') }]
+    const { status, stdout } = await replay(target, { steps })
+    expect(status, stdout).toBe(0)
+    expect(stdout).toContain(`"GET" to "${target.url}/next": 200`)
+    expect(stdout).not.toMatch(/visitor:|made-up-word/)
+  })
+
+  test('a blocked address is shown without them as well', LIMIT, async ({ expect }) => {
+    const { stdout } = await replay(target, { steps: [{ click: button('Live') }, more] })
+    expect(stdout).toContain(`"WebSocket" to "${target.url.replace('http', 'ws')}/live"`)
+    expect(stdout).not.toMatch(/visitor:|made-up-word/)
+  })
+
+  test('text that a visitor cannot see yet does not count', LIMIT, async ({ expect }) => {
+    const steps = [
+      { click: button('Inner') },
+      { expect: { css: '#outer' }, text: 'outer  INNER words' },
+    ]
+    const { status, stdout } = await replay(target, { steps })
+    expect(status, stdout).toBe(0)
+  })
+
+  test('a menu that opens under the mouse is the doing of a click', LIMIT, async ({ expect }) => {
+    const steps = [{ click: button('Menu') }, more]
+    const { status, stdout } = await replay(target, { page: '/bars', steps })
+    expect(status, stdout).toBe(0)
+  })
+
+  test.for(['/slow', '/covered'])(
+    '%s: something that came while a step waited fails',
+    LIMIT,
+    async (page, { expect }) => {
+      const steps = [{ click: button('Go') }, more]
+      const { status, stdout, steps: done } = await replay(target, { page, steps })
+      expect(status, stdout).toBe(2)
+      expect(done).toEqual(['Step 2 FAILED'])
+      expect(stdout).toContain('It could already be seen before step 1')
+    },
+  )
+
+  const skip = { skip: ['/logout'] }
+  test('a move to a skipped page is noticed after an expect', LIMIT, async ({ expect }) => {
+    const steps = [{ click: button('Leave') }, { expect: { css: '#late' } }]
+    const { status, stdout } = await replay(target, { page: '/drift', steps }, skip)
+    expect(status, stdout).toBe(2)
+    expect(stdout).toContain('leads to /logout, which is in the skip list.')
+  })
+
+  test('a move to a skipped page is noticed before the next step', LIMIT, async ({ expect }) => {
+    const steps = [{ click: button('Leave') }, more, { click: button('Go') }]
+    const last = { expect: { css: '#last' } }
+    const { status, stdout } = await replay(
+      target,
+      { page: '/drift', steps: [...steps, last] },
+      skip,
+    )
+    expect(status, stdout).toBe(2)
+    expect(stdout).toContain('leads to /logout, which is in the skip list.')
+  })
+
+  test(
+    'the next page is waited for, also when the first is no Nuxt page',
+    LIMIT,
+    async ({ expect }) => {
+      const steps = [
+        { click: { role: 'link', name: 'Next' } },
+        { expect: button('Go') },
+        { click: button('Go') },
+        { expect: { css: '#gone' }, hidden: true },
+      ]
+      const { status, stdout } = await replay(target, { page: '/plain', steps })
+      expect(status, stdout).toBe(0)
+    },
+  )
 
   test('a write is blocked and named, and never arrives', LIMIT, async ({ expect }) => {
     const { status, stdout } = await replay(target, { steps: [{ click: button('Buy') }, more] })
@@ -188,6 +298,30 @@ describe.concurrent('on made-up pages', () => {
       [{ select: { label: 'Size' }, option: 'Large' }, more],
       1,
       'It has no option with this text.',
+    ],
+    [
+      'a key on a disabled field',
+      [{ fill: { label: 'Name' }, value: 'a' }, { press: 'Enter', on: { label: 'Locked' } }, more],
+      2,
+      'It is disabled.',
+    ],
+    [
+      'a key on something without focus',
+      [{ fill: { label: 'Name' }, value: 'a' }, { press: 'Enter', on: { css: '#always' } }, more],
+      2,
+      "It can't take the focus",
+    ],
+    [
+      'a page that is not there',
+      [{ click: { role: 'link', name: 'Gone' } }, more],
+      1,
+      'It leads to a page that answered with status 404.',
+    ],
+    [
+      'a page that broke',
+      [{ click: { role: 'link', name: 'Broken' } }, more],
+      1,
+      'It leads to a page that answered with status 500.',
     ],
     ['CSS that is not valid', [{ click: { css: 'a[' } }, more], 1, 'while parsing css selector'],
     ['an unknown key', [{ press: 'Entre' }, more], 1, 'Unknown key'],

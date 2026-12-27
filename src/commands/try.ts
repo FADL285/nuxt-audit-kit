@@ -9,7 +9,12 @@ import type { Scenario, Step } from '../config/scenario.js'
 import { markProcessesOfThisRun } from '../machine/leftovers.js'
 import { isSkipped, pageKey } from '../pages/plan.js'
 import { exitCodeFor } from '../results/result.js'
-import { cleanMessage, hideEnvValues, secretNames } from '../runner/hide-env-values.js'
+import {
+  cleanAddress,
+  cleanMessage,
+  hideEnvValues,
+  secretNames,
+} from '../runner/hide-env-values.js'
 import { chromium } from '../tools/chromium.js'
 import { readPaths } from './arguments.js'
 import { type Command, UsageError } from './command.js'
@@ -72,7 +77,10 @@ async function replayOnce(config: Config, scenario: Scenario): Promise<number> {
       console.log(printer.step(index, result, takeRequests()).join('\n')),
     )
     const { pathname } = new URL(tab.page.url())
-    return { ...opened, pathname, controls: await listControls(tab.page) }
+    const controls = await listControls(tab.page)
+    // The last step can still lead away. A failed step has said so already.
+    if (worked) await tab.check('The last step')
+    return { ...opened, pathname, controls }
   })
   console.log(printer.afterSteps(seen, worked).join('\n'))
   return worked ? exitCodeOf(seen) : exitCodeFor('invalid')
@@ -278,7 +286,7 @@ class Printer {
   #write({ method, address, kind, operation }: Write): string {
     const graphql = [kind && `a GraphQL ${kind}`, operation && this.#quote(operation)]
     const what = graphql.filter(Boolean).join(' ')
-    return `${this.#quote(method)} to ${this.#quote(address)}${what && `, ${what}`}`
+    return `${this.#quote(method)} to ${this.#quote(cleanAddress(address, this.#secrets))}${what && `, ${what}`}`
   }
 
   /**

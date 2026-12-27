@@ -1,10 +1,16 @@
+import { setTimeout as sleep } from 'node:timers/promises'
 import type { Locator, Page } from 'playwright-core'
 import { MOST_SCREENS, type Scenario, type Step } from '../config/scenario.js'
 import { type Find, locate } from './find.js'
-import { type GuardedTab, messageOf } from './guarded-page.js'
+import { ACTION_TIMEOUT_MS, type GuardedTab, isMoving, messageOf } from './guarded-page.js'
+import { reachablePlace } from './reach.js'
 import { type Scrolled, scrollToEnd } from './scroll.js'
 
 type Expected = Extract<Step, { expect: Find }>
+type Action = Exclude<Step, Expected>
+
+const POLL_MS = 100
+const UNUSABLE = "It can be seen, but it couldn't be used. Something may be in front of it."
 
 export interface StepResult {
   step: Step
@@ -29,26 +35,27 @@ export async function replay(
       onStep?.({ step: steps[at] ?? step, ...result }, at)
       return result.problem === undefined
     }
-    if ('expect' in step) {
-      const problem = await waitFor(tab.page, step)
-      if (!tell(problem === undefined ? {} : { problem })) return false
-      continue
-    }
-
-    // Otherwise it would hold afterwards too, whether or not the step did anything.
-    const early = await findEarly(tab.page, steps, index)
-    if (early) return tell({ problem: early.problem }, early.index)
     let scrolled: Scrolled | undefined
-    let problem: string | undefined
     try {
-      scrolled = await act(tab, step)
-      await tab.afterStep()
+      if ('expect' in step) {
+        await waitFor(tab.page, step)
+        // What the step before it started can also lead away later.
+        await tab.check('It')
+      } else {
+        // In a new document, the element has to be waited for again.
+        do await waitUntilUsable(tab, step)
+        while (await tab.check('Something before this step'))
+        // Not earlier, because what is expected can come by itself during that wait.
+        const early = await findEarly(tab.page, steps, index)
+        if (early) return tell({ problem: early.problem }, early.index)
+        scrolled = await act(tab, step)
+        await tab.settle()
+        await tab.check('It')
+      }
     } catch (error) {
-      problem = messageOf(error)
+      return tell({ ...(scrolled && { scrolled }), problem: messageOf(error) })
     }
-    if (!tell({ ...(scrolled && { scrolled }), ...(problem !== undefined && { problem }) })) {
-      return false
-    }
+    tell(scrolled ? { scrolled } : {})
   }
   return true
 }
@@ -58,12 +65,9 @@ async function findEarly(page: Page, steps: readonly Step[], action: number) {
   for (let index = action + 1; index < steps.length; index++) {
     const step = steps[index]
     if (!step || !('expect' in step)) return undefined
-    const isSeen = await seen(page, step)
-      .count()
-      .then((count) => count > 0)
-      .catch((error) => messageOf(error))
-    if (typeof isSeen === 'string') return { index, problem: isSeen }
-    if (isSeen !== (step.hidden === true)) {
+    const holds = await isAsExpected(page, step).catch(messageOf)
+    if (typeof holds === 'string') return { index, problem: holds }
+    if (holds) {
       const state = step.hidden ? "couldn't be seen" : 'could already be seen'
       const problem = `It ${state} before step ${action + 1}, so it can't show that this step did anything. Step ${action + 1} wasn't tried.`
       return { index, problem }
@@ -72,55 +76,126 @@ async function findEarly(page: Page, steps: readonly Step[], action: number) {
   return undefined
 }
 
-function seen(page: Page, { expect, text }: Expected): Locator {
-  const element = locate(page, expect).filter({ visible: true })
-  return text === undefined ? element : element.filter({ hasText: text })
+async function isAsExpected(page: Page, { expect, text, hidden }: Expected): Promise<boolean> {
+  const texts = await visibleTexts(page, expect)
+  const wanted = text === undefined ? '' : normalized(text)
+  return texts.some((shown) => normalized(shown).includes(wanted)) !== (hidden === true)
 }
 
-/** Returns why it still doesn't hold after the time that a step gets. */
-async function waitFor(page: Page, step: Expected): Promise<string | undefined> {
-  try {
-    await seen(page, step)
-      .first()
-      .waitFor({ state: step.hidden ? 'hidden' : 'visible' })
-    return undefined
-  } catch (error) {
-    if (!isTimeout(error)) return messageOf(error)
-  }
-  if (step.hidden) return 'It can still be seen.'
-  const isThere = step.text !== undefined && (await seen(page, { expect: step.expect }).count()) > 0
-  return isThere ? "It can be seen, but it doesn't show this text." : "It can't be seen."
+/** The text of each match that can be seen, without the parts of it that can't. */
+function visibleTexts(page: Page, find: Find): Promise<string[]> {
+  return (
+    locate(page, find)
+      .filter({ visible: true })
+      // Only HTML elements know which text is visible, so not the ones in an SVG.
+      .evaluateAll((elements) =>
+        (elements as unknown as { innerText?: string; textContent: string }[]).map(
+          // biome-ignore lint/performance/useDomNodeTextContent: `textContent` has the hidden text too.
+          ({ innerText, textContent }) => innerText ?? textContent,
+        ),
+      )
+  )
 }
 
-async function act(tab: GuardedTab, step: Exclude<Step, Expected>): Promise<Scrolled | undefined> {
+/** Case doesn't count, because a style can change it. */
+const normalized = (text: string) => text.replace(/\s+/g, ' ').trim().toLowerCase()
+
+/** Throws when it still doesn't hold after the time that a step gets. */
+async function waitFor(page: Page, step: Expected): Promise<void> {
+  if (await until(() => isAsExpected(page, step))) return
+  if (step.hidden) throw new Error('It can still be seen.')
+  const isThere = step.text !== undefined && (await visibleTexts(page, step.expect)).length > 0
+  throw new Error(isThere ? "It can be seen, but it doesn't show this text." : "It can't be seen.")
+}
+
+/** Waits for all that the step needs, without doing it yet. */
+async function waitUntilUsable(tab: GuardedTab, step: Action): Promise<void> {
   const { page } = tab
-  if ('scroll' in step) {
-    const { scroll } = step
-    const settle = () => tab.settle()
-    const scrolled = await scrollToEnd(page, settle, scroll === 'end' ? MOST_SCREENS : scroll)
-    if (scrolled.stop === 'stuck') throw new Error("The page goes on, but it didn't move.")
-    if (scrolled.stop === 'limit' && scroll === 'end') {
-      const reason = `The page still went on after ${MOST_SCREENS} screens.`
-      throw new Error(`${reason} Give a number of screens instead of 'end'.`)
-    }
-    return scrolled
+  const field = async (find: Find, isUsable: (element: Locator) => Promise<boolean>) => {
+    await use(page, find, async (element) => {
+      await element.waitFor()
+      if (!(await until(() => isUsable(element)))) throw new Error('It is disabled.')
+    })
   }
+  if ('scroll' in step) await tab.settle()
+  else if ('click' in step) {
+    await field(step.click, (element) => element.isEnabled())
+    await use(page, step.click, waitUntilReachable)
+  } else if ('hover' in step) await use(page, step.hover, waitUntilReachable)
+  else if ('fill' in step) await field(step.fill, (element) => element.isEditable())
+  else if ('select' in step) {
+    await field(step.select, (element) => element.isEnabled())
+    const options = locate(page, step.select).locator('option')
+    const isThere = async () => {
+      const labels = await options.evaluateAll((all) =>
+        (all as unknown as { label: string }[]).map(({ label }) => label),
+      )
+      return labels.some((label) => label.replace(/\s+/g, ' ').trim() === step.option)
+    }
+    if (!(await until(isThere))) throw new Error('It has no option with this text.')
+  } else if (step.on) await field(step.on, (element) => element.isEnabled())
+}
+
+/** The mouse can reach it, and it doesn't move any more. */
+async function waitUntilReachable(element: Locator): Promise<void> {
+  await element.waitFor()
+  await element.scrollIntoViewIfNeeded()
+  let attempt = 0
+  let last = ''
+  const isStill = async () => {
+    const place = await element.evaluate(reachablePlace, attempt++)
+    const same = place !== '' && place === last
+    last = place
+    return same
+  }
+  if (!(await until(isStill))) throw new Error(UNUSABLE)
+}
+
+async function act(tab: GuardedTab, step: Action): Promise<Scrolled | undefined> {
+  const { page } = tab
+  if ('scroll' in step) return scroll(tab, step.scroll)
   if ('click' in step) await use(page, step.click, (element) => element.click())
   else if ('hover' in step) await use(page, step.hover, (element) => element.hover())
-  else if ('fill' in step) await use(page, step.fill, (element) => element.fill(step.value))
-  else if ('select' in step) await use(page, step.select, (element) => choose(element, step.option))
-  else if (step.on) await use(page, step.on, (element) => element.press(step.press))
-  else await page.keyboard.press(step.press)
+  else if ('fill' in step) {
+    await use(page, step.fill, (element) => element.fill(step.value))
+  } else if ('select' in step) {
+    const option = { label: step.option }
+    await use(page, step.select, (element) => element.selectOption(option))
+  } else {
+    if (step.on) await use(page, step.on, focus)
+    await page.keyboard.press(step.press)
+  }
   return undefined
 }
 
-async function choose(element: Locator, option: string): Promise<void> {
-  await element.selectOption({ label: option }).catch(async (error) => {
-    const texts = await element.locator('option').allTextContents()
-    const has = texts.some((text) => text.replace(/\s+/g, ' ').trim() === option)
-    if (!isTimeout(error) || texts.length === 0 || has) throw error
-    throw new Error('It has no option with this text.')
+/** Without the focus, a key would go to another element. */
+async function focus(element: Locator): Promise<void> {
+  await element.focus()
+  const hasFocus = await element.evaluate((node) => {
+    interface Root {
+      activeElement: unknown
+    }
+    return (node as unknown as { getRootNode(): Root }).getRootNode().activeElement === node
   })
+  if (!hasFocus) throw new Error("It can't take the focus, so the key would go somewhere else.")
+}
+
+async function scroll(tab: GuardedTab, distance: 'end' | number): Promise<Scrolled> {
+  // It waits before it starts, but `waitUntilUsable` has just done that.
+  let isFirst = true
+  const settle = async () => {
+    if (!isFirst) return tab.settle()
+    isFirst = false
+    return true
+  }
+  const mostScreens = distance === 'end' ? MOST_SCREENS : distance
+  const scrolled = await scrollToEnd(tab.page, settle, mostScreens)
+  if (scrolled.stop === 'stuck') throw new Error("The page goes on, but it didn't move.")
+  if (scrolled.stop === 'limit' && distance === 'end') {
+    const reason = `The page still went on after ${MOST_SCREENS} screens.`
+    throw new Error(`${reason} Give a number of screens instead of 'end'.`)
+  }
+  return scrolled
 }
 
 /** Playwright waits until the element can be used. This says what it was waiting for. */
@@ -139,7 +214,20 @@ async function use(
     if (!isTimeout(error)) throw error
     if (!(await element.isVisible())) throw new Error("It is on the page, but it can't be seen.")
     if (!(await element.isEnabled())) throw new Error('It is disabled.')
-    throw new Error("It can be seen, but it couldn't be used. Something may be in front of it.")
+    throw new Error(UNUSABLE)
+  }
+}
+
+/** Returns false when it still doesn't hold after the time that a step gets. */
+async function until(holds: () => Promise<boolean>): Promise<boolean> {
+  const deadline = Date.now() + ACTION_TIMEOUT_MS
+  for (;;) {
+    const now = await holds().catch((error) => {
+      if (isMoving(error)) return false
+      throw error
+    })
+    if (now || Date.now() > deadline) return now
+    await sleep(POLL_MS)
   }
 }
 

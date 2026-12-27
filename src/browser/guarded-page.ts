@@ -6,6 +6,7 @@ import {
   giveUpOnApp,
   isNewDocument,
   look,
+  statusOfDocument,
 } from '../checks/browser-memory/in-page.js'
 import { launch } from '../checks/browser-memory/index.js'
 import type { Config } from '../config/load.js'
@@ -15,7 +16,7 @@ import { GUARDED_BROWSER, WriteGuard } from './write-guard.js'
 
 const TOTAL_TIMEOUT_MS = 180_000
 const OPEN_TIMEOUT_MS = 30_000
-const ACTION_TIMEOUT_MS = 10_000
+export const ACTION_TIMEOUT_MS = 10_000
 const READY_TIMEOUT_MS = 10_000
 const QUIET_MS = 500
 const LONGEST_SETTLE_MS = 5000
@@ -104,7 +105,6 @@ export class GuardedTab {
   readonly #open = new Set<Request>()
   #lastRequestAt = 0
   #patienceMs = LONGEST_SETTLE_MS
-  #isReady = false
 
   constructor(page: Page, origin: string, skip: readonly string[]) {
     this.page = page
@@ -149,24 +149,24 @@ export class GuardedTab {
     const status = response?.status() ?? 0
     if (status !== 200) throw new Error(`${path} answered with status ${status}.`)
 
-    this.#isReady = await this.#waitForApp()
+    const isReady = await this.#waitForApp()
     await this.settle()
     const { pathname } = await this.#address(path)
-    return { pathname, isReady: this.#isReady }
+    return { pathname, isReady }
   }
 
   /**
-   * Waits for what a step brought in. Throws when the step led out of the app, to its error page or
-   * to a skipped one.
+   * Looks at where the visitor is now. Throws when that is outside the app, a skipped page or one
+   * that shows an error. `what` led there. In a new document, such as after a plain link, it waits
+   * for the app to start again, and returns true.
    */
-  async afterStep(): Promise<void> {
+  async check(what: string): Promise<boolean> {
+    await this.#address(what)
+    if (!(await this.#evaluate(isNewDocument))) return false
+    await this.#waitForApp()
     await this.settle()
-    // Another document, such as after a plain link, has to start the app again.
-    if (this.#isReady && (await this.page.evaluate(isNewDocument))) {
-      if (!(await this.#waitForApp())) await this.page.evaluate(giveUpOnApp)
-      await this.settle()
-    }
-    await this.#address('It')
+    await this.#address(what)
+    return true
   }
 
   async #address(what: string): Promise<URL> {
@@ -181,8 +181,13 @@ export class GuardedTab {
     if (url.origin !== this.#origin) {
       throw new Error(`${what} leads to another site, ${url.origin}.`)
     }
-    const { error } = await this.page.evaluate(look)
+    const { error } = await this.#evaluate(look)
     if (error !== null) throw new Error(`${what} showed the error page: ${error}`)
+    // Not every error page is Nuxt's own. The browser says 0 when it doesn't know.
+    const status = await this.#evaluate(statusOfDocument)
+    if (status !== 200 && status !== 0) {
+      throw new Error(`${what} leads to a page that answered with status ${status}.`)
+    }
     return url
   }
 
@@ -200,11 +205,30 @@ export class GuardedTab {
     return true
   }
 
-  /** The page's controls do nothing before the app's scripts have taken over. */
+  /** For a page that can move on at any time. */
+  async #evaluate<T>(run: () => T): Promise<T> {
+    const deadline = Date.now() + READY_TIMEOUT_MS
+    for (;;) {
+      try {
+        return (await this.page.evaluate(run)) as T
+      } catch (error) {
+        if (!isMoving(error) || Date.now() > deadline) throw error
+        await sleep(POLL_MS)
+      }
+    }
+  }
+
+  /**
+   * The page's controls do nothing before the app's scripts have taken over. A document whose app
+   * never starts is waited for once.
+   */
   async #waitForApp(): Promise<boolean> {
     const deadline = Date.now() + READY_TIMEOUT_MS
-    while (!(await this.page.evaluate(connectToRouter))) {
-      if (Date.now() > deadline) return false
+    while (!(await this.#evaluate(connectToRouter))) {
+      if (Date.now() > deadline) {
+        await this.#evaluate(giveUpOnApp)
+        return false
+      }
       await sleep(POLL_MS)
     }
     return true
@@ -226,6 +250,11 @@ function isInFrame(request: Request): boolean {
     // A tab that is still opening has no frame yet.
     return false
   }
+}
+
+/** True for an error that only means that another document came in the meantime. */
+export function isMoving(error: unknown): boolean {
+  return /context was destroyed|because of a navigation/i.test(messageOf(error))
 }
 
 /** Playwright adds its own call log below the first line. */

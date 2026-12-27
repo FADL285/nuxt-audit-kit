@@ -1,4 +1,5 @@
 import type { Page, Request } from 'playwright-core'
+import { cleanAddress } from '../runner/hide-env-values.js'
 
 /** What a page needs to look right, which says little about what a step did. */
 const LOOKS = ['stylesheet', 'image', 'media', 'font', 'script', 'manifest', 'texttrack']
@@ -16,7 +17,8 @@ export function followRequests(page: Page): () => Sent[] {
   let sent = new Map<Request, Sent>()
   page.on('request', (request) => {
     if (LOOKS.includes(request.resourceType())) return
-    const address = request.url().replace(/[?#].*/s, '')
+    // It can also hold a user name and a password.
+    const address = cleanAddress(request.url(), [])
     sent.set(request, { method: request.method(), address })
   })
   page.on('response', (response) => {
