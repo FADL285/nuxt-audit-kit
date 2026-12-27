@@ -73,9 +73,12 @@ function pageTypes({ routes, skip }: Config): PageType[] {
     const count = Math.max(1, ...Object.values(params).map((values) => values.length))
     for (let i = 0; i < count; i++) {
       const page = toPage(
-        path.replace(/\[(\w+)\]/g, (_, name: string) =>
-          (params[name]?.[i] ?? '').replace(/[?#]/g, encodeURIComponent),
-        ),
+        path.replace(/\[(\w+)\]/g, (_, name: string, position: number) => {
+          // After the '?', '&' and '+' would change what the app reads. A '%' stays, because the value
+          // can come from an address, where it's encoded already.
+          const special = path.slice(0, position).includes('?') ? /[?#&+]/g : /[?#]/g
+          return (params[name]?.[i] ?? '').replace(special, encodeURIComponent)
+        }),
       )
       if (seen.has(pageKey(page))) continue
       seen.add(pageKey(page))
@@ -97,7 +100,8 @@ export function pageKey(path: string): string {
   const [pathname = '', search] = page.split(/\?(.*)/s)
   const key = pathname.replace(/\/+$/, '') + (search ? `?${search}` : '')
   try {
-    return decodeURI(key)
+    // It keeps what stands for a special character, such as %2B, which can be written as %2b too.
+    return decodeURI(key).replace(/%[\da-f]{2}/gi, (code) => code.toUpperCase())
   } catch {
     return key
   }

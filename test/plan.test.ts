@@ -67,6 +67,22 @@ describe('page plan', () => {
     expect(quiet).toMatchObject({ fresh: [], freshProblems: [] })
   })
 
+  test('a value in a query stays one value', () => {
+    const terms = ['R&D', 'C++', 'what?', 'a b', '50%', 'x=1']
+    const { fresh } = plan({ routes: [{ path: '/[x]?q=[q]', params: { x: terms, q: terms } }] })
+    const urls = fresh.flat().map((page) => new URL(page, 'http://localhost'))
+    expect(urls.map(({ searchParams }) => [...searchParams])).toEqual(
+      terms.map((term) => [['q', term]]),
+    )
+    expect(urls[1]?.pathname).toBe('/C++')
+  })
+
+  test('a page with an encoded value can be skipped however its code is written', () => {
+    const routes = [{ path: '/find?q=[q]', params: { q: ['C++', ...slugs(6)] } }]
+    const { fresh } = plan({ routes, skip: ['/find?q=C%2b%2b'] })
+    expect(fresh.flat().join()).not.toContain('C%2B')
+  })
+
   test('a value can hold any text, and stays on the app', () => {
     const values = ['a b', 'é', 'a/b', 'what?', '#1', '/other.test/x']
     const { fresh } = plan({ routes: [{ path: '/[x]', params: { x: values } }] })

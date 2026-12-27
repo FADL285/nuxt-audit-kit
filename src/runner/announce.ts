@@ -21,6 +21,6 @@ export function announce({ check, plan }: PlannedCheck, config: Config): void {
   if (hosts.length === 0) return
   const requests = [...plan.repeat, ...plan.fresh].flat().length
   console.log(
-    `${check.name}: may reach ${hosts.join(', ')}. It makes up to ${requests} page requests, ${check.workload.concurrency} at a time. Calls to the backend may be higher.`,
+    `${check.name}: may reach ${hosts.join(', ')}. It makes about ${requests} page requests, ${check.workload.concurrency} at a time. Calls to the backend may be higher.`,
   )
 }

@@ -186,6 +186,17 @@ const measures = {
     console.log(`waiting ${JSON.stringify(await (await fetch(`${url}/pids`)).json())}`)
     await new Promise(() => {})
   },
+  async 'leaks before the app ends'({ record, startTarget, signal }) {
+    const { pid } = await startTarget()
+    const outcome = memory(record, rising(0.6, 45), process.env.ONE_WALK ? 'none' : rising(0, 0))
+    process.kill(pid)
+    await untilStopped(signal)
+    if (process.env.SLEEPS) {
+      const now = Date.now
+      Date.now = () => now() + 60 * 60 * 1000
+    }
+    return outcome
+  },
   async plan({ plan }) {
     return { result: 'pass', reasons: [], details: { plan } }
   },

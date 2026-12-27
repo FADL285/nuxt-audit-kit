@@ -23,7 +23,16 @@ export async function runCheck(
   // The first reason to stop is the one reported.
   const stopper = new AbortController()
   const { signal } = stopper
-  const stop = (reason: string) => stopper.abort(reason)
+  let stopReason: string | undefined
+  const stop = (reason: string) => {
+    stopReason ??= reason
+    stopper.abort(reason)
+  }
+  let targetProblem: string | undefined
+  const onTargetProblem = (reason: string) => {
+    targetProblem ??= reason
+    stopper.abort(reason)
+  }
   const onInterrupt = () => stop('The run was stopped before this check finished.')
   // An error thrown from an event or a timer doesn't reach the check's promise.
   const onCrash = (error: unknown) => stop(messageOf(error))
@@ -38,7 +47,7 @@ export async function runCheck(
     config,
     list: check.allowedHosts,
     signal,
-    onProblem: stop,
+    onProblem: onTargetProblem,
   })
 
   let outcome: Outcome | 'abandoned'
@@ -74,7 +83,10 @@ export async function runCheck(
   }
 
   const abandoned = outcome === 'abandoned'
-  const final = outcome === 'abandoned' || signal.aborted ? invalid(String(signal.reason)) : outcome
+  let final = outcome === 'abandoned' || signal.aborted ? invalid(String(signal.reason)) : outcome
+  if (outcome !== 'abandoned' && targetProblem && !stopReason && hasEarlierLeak(outcome)) {
+    final = withReason(outcome, targetProblem)
+  }
   const { result, reasons, details } = readyToSave(final, secretNames(config))
   return {
     abandoned,
@@ -112,6 +124,19 @@ export function notRun(check: Check, config: Config, reason: string): CheckSumma
     remoteHosts: 'url' in config.target ? null : { used: [], blocked: [] },
     details: {},
   }
+}
+
+/** A leak confirmed in the first walk stays found when the app breaks in the second one. */
+function hasEarlierLeak(outcome: Outcome | undefined): boolean {
+  const walks = outcome?.details?.walks
+  return (
+    outcome?.result === 'fail' && walks?.repeat.result === 'fail' && typeof walks.fresh === 'object'
+  )
+}
+
+function withReason(outcome: Outcome, reason: string): Outcome {
+  const isKnown = outcome.reasons.join('\n').includes(reason)
+  return isKnown ? outcome : { ...outcome, reasons: [...outcome.reasons, reason] }
 }
 
 function invalid(reason: string): Outcome {

@@ -127,11 +127,11 @@ Offer a local or mock backend as the alternative.
 
 What happens to a host that isn't in the list tells you how much the answer matters:
 
-| What is blocked                                                          | Effect on the check                                  |
-| ------------------------------------------------------------------------ | ---------------------------------------------------- |
-| A connection from the app's own server                                   | The result is `invalid`                              |
-| A data request from the browser (`fetch` or XHR)                         | The result can't be better than `warn`, and names it |
-| Another browser request, such as an image, a font or an analytics script | It is only listed in the report                      |
+| What is blocked                                                          | Effect on the check                                         |
+| ------------------------------------------------------------------------ | ----------------------------------------------------------- |
+| A connection from the app's own server                                   | The result is `invalid`, unless a leak was confirmed before |
+| A data request from the browser (`fetch` or XHR)                         | The result can't be better than `warn`, and names it        |
+| Another browser request, such as an image, a font or an analytics script | It is only listed in the report                             |
 
 So ask for every host that the pages need for data. The rest can stay blocked, but tell the developer about an analytics tool that sends its data with `fetch` or XHR: it causes a `warn` until its host is allowed.
 

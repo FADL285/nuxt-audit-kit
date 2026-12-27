@@ -1,8 +1,9 @@
 import { execFileSync } from 'node:child_process'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { describe, expect, test } from 'vitest'
+import { describe, expect, test, vi } from 'vitest'
 import { GROWTH_LIMITS } from '../src/growth/limits.js'
+import { hideEnvValues } from '../src/runner/hide-env-values.js'
 import { runCommand, tempFolder, validConfig } from './stand-ins.js'
 
 describe('results', () => {
@@ -102,6 +103,30 @@ describe('run files', () => {
   })
 })
 
+test.each([
+  ['s3cr3t', '[TOKEN]'],
+  ['p@ss', '[TOKEN]'],
+  ['true', 'true'],
+  ['3000', '3000'],
+  ['v1', 'v1'],
+])('a short value %s is shown as %s', (value, shown) => {
+  vi.stubEnv('TOKEN', value)
+  const hidden = hideEnvValues(`It said: ${value}.`, ['TOKEN'])
+  vi.unstubAllEnvs()
+  expect(hidden).toBe(`It said: ${shown}.`)
+})
+
+test("a variable with the same text as one of the kit's own names leaves it alone", () => {
+  vi.stubEnv('PROVIDER', 'external')
+  const data = { metrics: { external: 'from external' }, pages: { '/external/1': 404 } }
+  const hidden = hideEnvValues(data, ['PROVIDER'])
+  vi.unstubAllEnvs()
+  expect(hidden).toEqual({
+    metrics: { external: 'from [PROVIDER]' },
+    pages: { '/[PROVIDER]/1': 404 },
+  })
+})
+
 describe('results folder', () => {
   test('the default is in the home folder, grouped by app', async () => {
     const { results: _, ...config } = validConfig
@@ -119,6 +144,8 @@ describe('results folder', () => {
     const folder = tempFolder()
     expect((await runCommand({ folder })).stderr).not.toContain('git would track')
     execFileSync('git', ['init', '--quiet'], { cwd: folder })
+    expect((await runCommand({ folder })).stderr).toContain('git would track the results')
+    writeFileSync(join(folder, '.gitignore'), '*.json\n')
     expect((await runCommand({ folder })).stderr).toContain('git would track the results')
     writeFileSync(join(folder, '.gitignore'), 'results/\n')
     expect((await runCommand({ folder })).stderr).not.toContain('git would track')

@@ -23,14 +23,13 @@ export function writeJson(folder: string, name: string, data: unknown): void {
   writeFileSync(join(folder, name), `${JSON.stringify(data, null, 2)}\n`)
 }
 
-/** True when the folder is inside a git repository that doesn't ignore it. */
+/** True when the folder is inside a git repository that doesn't ignore every file of a run. */
 export function wouldBeTracked(folder: string): boolean {
   // Inside a git hook these variables point at the hook's repository, not at this folder's.
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_')))
-  const { status } = spawnSync('git', ['check-ignore', '--quiet', 'summary.json'], {
-    cwd: folder,
-    env,
-  })
   // 0: ignored. 1: not ignored. Anything else: no repository, or no git.
-  return status === 1
+  return ['run.json', 'summary.json', 'report.html'].some(
+    (name) =>
+      spawnSync('git', ['check-ignore', '--quiet', name], { cwd: folder, env }).status === 1,
+  )
 }

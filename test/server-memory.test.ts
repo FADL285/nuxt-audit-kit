@@ -49,6 +49,8 @@ const inMode = (mode: string, config: object = {}) => ({
 describe('a run that is broken is invalid', { concurrent: true, timeout: 30_000 }, () => {
   test.for<[string, string]>([
     ['redirects', '/odd redirected to /login (status 302). Put the final address in the config.'],
+    ['redirects elsewhere', '/odd redirected to https://login.test/ (status 302).'],
+    ['sends nothing', '/odd returned an empty page.'],
     ['hides errors', '/odd showed an error page with status 200.'],
     ['data request gets 500', "/odd couldn't load its data (status 500)."],
     ['data request gets 429', "/odd couldn't load its data (status 429)."],
@@ -135,19 +137,29 @@ describe('pages that are never repeated', { concurrent: true, timeout: 60_000 },
   })
 })
 
-test('a page that breaks later does not hide a confirmed leak', {
-  timeout: 60_000,
-}, async (context) => {
-  const routes = [{ path: '/enough/[id]', params: { id: values(58) } }]
-  const { status, summary } = await check(
-    context,
-    inMode('leaks, then breaks', { routes, noFreshPages: false }),
-  )
-  expect(summary.result, summary.reasons.join('\n')).toBe('fail')
-  expect(status).toBe(1)
-  expect(summary.reasons[0]).toContain('kept growing in the confirmation rounds.')
-  expect(summary.reasons[0]).toContain('Fresh walk: /enough/0009 answered with status 500.')
-})
+test.concurrent.for<[string, string]>([
+  ['leaks, then breaks', 'Fresh walk: /enough/0009 answered with status 500.'],
+  ['leaks, then ends', 'The app ended by itself (exit code 4).'],
+  ['leaks, then calls a backend', 'tried to connect to backend.test:8443'],
+])(
+  '%s: the confirmed leak stays found',
+  {
+    timeout: 60_000,
+  },
+  async ([mode, reason], context) => {
+    const { expect } = context
+    const routes = [{ path: '/enough/[id]', params: { id: values(58) } }]
+    const { status, summary } = await check(context, inMode(mode, { routes, noFreshPages: false }))
+    expect(summary.result, summary.reasons.join('\n')).toBe('fail')
+    expect(status).toBe(1)
+    expect(summary.reasons[0]).toContain('kept growing in the confirmation rounds.')
+    expect(summary.reasons.join('\n')).toContain(reason)
+    expect(summary.details.walks).toMatchObject({
+      repeat: { result: 'fail' },
+      fresh: { result: 'invalid' },
+    })
+  },
+)
 
 test('an address is refused, because another process has no readable memory', async () => {
   const folder = mkdtempSync(join(tmpdir(), 'nuxt-audit-kit-'))

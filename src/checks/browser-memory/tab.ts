@@ -89,8 +89,10 @@ export class Tab {
   async visit(path: string): Promise<void> {
     this.#path = path
     this.#blockedHere = false
+    const before = this.#page.url()
+    let finished: boolean
     try {
-      await within(VISIT_TIMEOUT_MS, this.#page.evaluate(changePage, path))
+      finished = await within(VISIT_TIMEOUT_MS, this.#page.evaluate(changePage, path))
     } catch (error) {
       this.#check()
       throw error instanceof TimeoutError
@@ -99,6 +101,12 @@ export class Tab {
     }
     await this.#settle(QUIET_MS.visit)
     await this.#confirm()
+    // Another move, such as the app's own redirect, may have replaced this one and opened the page.
+    if (!finished && this.#page.url() === before) {
+      throw new Error(
+        `${path} didn't open: the app stayed on the page that was already open. If two addresses in the config lead to that page, remove one of them.`,
+      )
+    }
   }
 
   async read(): Promise<BrowserReading> {
@@ -147,11 +155,13 @@ export class Tab {
       })
     this.#check()
     const status = response?.status() ?? 0
-    if (status >= 400) throw new Error(`${path} answered with status ${status}.`)
+    if (status !== 200) throw new Error(`${path} answered with status ${status}.`)
 
     // Judged here, because the app can clear these later, and no blocked request explains them.
     const html = response ? await this.#answer(response.text().catch(() => '')) : ''
-    for (const status of Object.values(readNuxtErrors(html)?.dataErrors ?? {})) {
+    const errors = readNuxtErrors(html)
+    if (errors?.errorPage) throw new Error(`${path} showed the error page.`)
+    for (const status of Object.values(errors?.dataErrors ?? {})) {
       if (!isRefusal(status)) throw this.#failedData(status)
       noteRefusal(this.#data.refused, path, status)
     }
@@ -176,6 +186,10 @@ export class Tab {
       if (this.#opened && request.isNavigationRequest() && request.frame() === page.mainFrame()) {
         this.#problem ??= `${this.#path} loaded a new document instead of changing page inside the tab.`
       }
+    })
+    // Only the context also reports what the app's service worker asks for.
+    const context = this.#context
+    context.on('request', (request) => {
       if (ENDLESS.includes(request.resourceType())) return
       this.#requests++
       this.#open.add(request)
@@ -185,8 +199,8 @@ export class Tab {
     const end = (request: Request) => {
       if (this.#open.delete(request)) this.#lastRequestAt = Date.now()
     }
-    page.on('requestfinished', end)
-    page.on('requestfailed', (request) => {
+    context.on('requestfinished', end)
+    context.on('requestfailed', (request) => {
       end(request)
       const { origin, pathname, protocol, hostname, port } = new URL(request.url())
       const host = `${hostname}:${port || (protocol === 'http:' ? 80 : 443)}`
@@ -204,7 +218,7 @@ export class Tab {
       const from = origin === this.#origin ? `${pathname} from the app` : origin + pathname
       this.#problem ??= `${this.#path} couldn't load ${from}: ${reason}.`
     })
-    page.on('response', (response) => {
+    context.on('response', (response) => {
       const status = response.status()
       const forData = DATA.includes(response.request().resourceType())
       if (forData && isRefusal(status)) noteRefusal(this.#data.refused, this.#path, status)

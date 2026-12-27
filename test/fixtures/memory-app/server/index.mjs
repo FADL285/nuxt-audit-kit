@@ -35,6 +35,11 @@ async function answer(request, response) {
       response.writeHead(302, { location: '/login?token=made-up' })
       return response.end()
     }
+    if (mode === 'redirects elsewhere') {
+      response.writeHead(302, { location: 'https://user:made-up@login.test/?token=made-up' })
+      return response.end()
+    }
+    if (mode === 'sends nothing') return response.end('\n')
     if (mode === 'hides errors') return response.end(errorPage)
     const [, dataStatus] = /^data request gets (\d+)$/.exec(mode) ?? []
     if (dataStatus) return response.end(withDataError(Number(dataStatus)))
@@ -51,9 +56,13 @@ async function answer(request, response) {
       return response.write('<html>', () => response.destroy())
     }
   }
-  if (mode === 'leaks, then breaks') {
+  if (mode?.startsWith('leaks, then ')) {
     kept.push(Array.from({ length: 25_000 }, Math.random))
-    if (request.url === '/enough/0009') response.statusCode = 500
+    if (request.url === '/enough/0009') {
+      if (mode.endsWith('breaks')) response.statusCode = 500
+      if (mode.endsWith('ends')) process.exit(4)
+      if (mode.endsWith('calls a backend')) await fetch('http://backend.test:8443/').catch(() => {})
+    }
   }
   if (mode === 'restarts' && requests > 20) process.exit(4)
   if (mode === 'calls a backend') await fetch('http://backend.test:8443/').catch(() => {})
