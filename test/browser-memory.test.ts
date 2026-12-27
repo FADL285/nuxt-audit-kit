@@ -142,6 +142,7 @@ test.each([
   ['"http://a.test:80" failed in vue@3.5', '"http://a.test:80" failed in vue@3.5'],
   ['http://[::1]:3000: failed in vue@3.5', 'http://[::1]:3000: failed in vue@3.5'],
   ['http://a.test: failed in vue@3.5', 'http://a.test: failed in vue@3.5'],
+  ["can't open https://user.name:S S@a.test/x", "can't open https://…a.test/x"],
   ["can't open https://user:12 S@a.test/x", "can't open https://…a.test/x"],
   ['http://a.test:80 failed\nmail b@c.test', 'http://a.test:80 failed\nmail b@c.test'],
   ['https://a.test failed, mail b@c.test', 'https://a.test failed, mail b@c.test'],

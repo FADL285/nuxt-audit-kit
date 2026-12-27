@@ -3,7 +3,7 @@
  * in `http://localhost:3000 failed in vue@3.5`.
  */
 const SPACED_PASSWORD =
-  /(?<=\/\/)(?!(?:localhost|\[[\da-f:.]+\]|[\w-]+(?:\.[\w-]+)+)(?::\d{1,5})?[\s:,)"'`])[^\s/?#:]*:[^/?#@\r\n]*@/gi
+  /(?<=\/\/)(?!(?:localhost|\[[\da-f:.]+\]|[\w-]+(?:\.[\w-]+)+)(?::\d{1,5}[\s:,)"'`]|:?[\s,)"'`]))[^\s/?#:]*:[^/?#@\r\n]*@/gi
 
 /**
  * Removes what follows the path of every address in a text, and a password before its host: either
