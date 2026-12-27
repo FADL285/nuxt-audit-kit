@@ -47,23 +47,6 @@ export function judgeWalk(readings: Readings): WalkJudgement {
   return { result, reason, metrics }
 }
 
-/**
- * Takes the fresh walk after the repeat walk. When it breaks, a leak that the repeat walk already
- * confirmed must stay found, so it then counts as an invalid walk. Otherwise the error goes on.
- */
-export async function freshAfter(
-  repeat: WalkJudgement,
-  takeFresh: () => Promise<WalkJudgement>,
-): Promise<WalkJudgement> {
-  try {
-    return await takeFresh()
-  } catch (error) {
-    if (repeat.result !== 'fail') throw error
-    const reason = error instanceof Error ? error.message : String(error)
-    return { result: 'invalid', reason, metrics: {} }
-  }
-}
-
 /** Combines the two walks of a memory check. */
 export function judgeWalks(repeat: WalkJudgement, fresh: FreshWalk): Judgement {
   const walks = [finish('Repeat walk', repeat), finishFresh(fresh)]
