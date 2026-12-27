@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net'
 import { homedir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright-core'
-import { afterAll, beforeAll, describe, expect, test } from 'vitest'
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 import { reachablePlace } from '../src/browser/reach.js'
 import { loadConfig } from '../src/config/load.js'
 import { runCommand, tempFolder } from './stand-ins.js'
@@ -12,6 +12,9 @@ import { runCommand, tempFolder } from './stand-ins.js'
 const CLI = fileURLToPath(new URL('../dist/cli.js', import.meta.url))
 const SAMPLE = fileURLToPath(new URL('../sample-app/', import.meta.url))
 const LIMIT = { timeout: 60_000 }
+
+// Each test starts the kit and a browser. With more at once, tests in other files went past their 5 seconds.
+vi.setConfig({ maxConcurrency: 2 })
 
 /** Runs the real `try` on a scenario. */
 async function replay(
