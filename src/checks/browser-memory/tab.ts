@@ -34,6 +34,8 @@ export class DataNotes {
 }
 
 /** One tab in a browser context of its own. Everything it does throws when it can't be trusted. */
+const withoutHash = (url: string) => url.replace(/#.*/s, '')
+
 export class Tab {
   readonly #origin: string
   readonly #gate: Gate
@@ -89,7 +91,7 @@ export class Tab {
   async visit(path: string): Promise<void> {
     this.#path = path
     this.#blockedHere = false
-    const before = this.#page.url()
+    const before = withoutHash(this.#page.url())
     let finished: boolean
     try {
       finished = await within(VISIT_TIMEOUT_MS, this.#page.evaluate(changePage, path))
@@ -102,7 +104,7 @@ export class Tab {
     await this.#settle(QUIET_MS.visit)
     await this.#confirm()
     // Another move, such as the app's own redirect, may have replaced this one and opened the page.
-    if (!finished && this.#page.url() === before) {
+    if (!finished && withoutHash(this.#page.url()) === before) {
       throw new Error(
         `${path} didn't open: the app stayed on the page that was already open. If two addresses in the config lead to that page, remove one of them.`,
       )

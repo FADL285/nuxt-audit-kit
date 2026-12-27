@@ -1,5 +1,6 @@
 import type { Check, Outcome, Reading } from '../checks/check.js'
 import type { Config } from '../config/load.js'
+import { judgeWalks } from '../growth/judge.js'
 import type { PagePlan } from '../pages/plan.js'
 import type { CheckSummary } from '../results/files.js'
 import { isResult } from '../results/result.js'
@@ -84,8 +85,8 @@ export async function runCheck(
 
   const abandoned = outcome === 'abandoned'
   let final = outcome === 'abandoned' || signal.aborted ? invalid(String(signal.reason)) : outcome
-  if (outcome !== 'abandoned' && targetProblem && !stopReason && hasEarlierLeak(outcome)) {
-    final = withReason(outcome, targetProblem)
+  if (outcome !== 'abandoned' && targetProblem && !stopReason) {
+    final = keepEarlierLeak(outcome, targetProblem) ?? final
   }
   const { result, reasons, details } = readyToSave(final, secretNames(config))
   return {
@@ -127,16 +128,23 @@ export function notRun(check: Check, config: Config, reason: string): CheckSumma
 }
 
 /** A leak confirmed in the first walk stays found when the app breaks in the second one. */
-function hasEarlierLeak(outcome: Outcome | undefined): boolean {
-  const walks = outcome?.details?.walks
-  return (
-    outcome?.result === 'fail' && walks?.repeat.result === 'fail' && typeof walks.fresh === 'object'
-  )
-}
+function keepEarlierLeak(outcome: Outcome | undefined, problem: string): Outcome | undefined {
+  const { repeat, fresh } = outcome?.details?.walks ?? {}
+  if (!Array.isArray(outcome?.reasons) || repeat?.result !== 'fail') return undefined
+  if (!fresh || typeof fresh === 'string') return undefined
 
-function withReason(outcome: Outcome, reason: string): Outcome {
-  const isKnown = outcome.reasons.join('\n').includes(reason)
-  return isKnown ? outcome : { ...outcome, reasons: [...outcome.reasons, reason] }
+  const [first = '', ...others] = outcome.reasons
+  if (fresh.result === 'invalid') {
+    const isKnown = first.includes(problem)
+    return isKnown ? outcome : { ...outcome, reasons: [first, ...others, problem] }
+  }
+  // The problem was noticed only when the walk had ended, so its judgement can't stay either.
+  const walks = { repeat, fresh: { result: 'invalid', reason: problem, metrics: {} } as const }
+  return {
+    result: 'fail',
+    reasons: [judgeWalks(walks.repeat, walks.fresh).reason, ...others],
+    details: { ...outcome.details, walks },
+  }
 }
 
 function invalid(reason: string): Outcome {

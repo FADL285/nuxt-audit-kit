@@ -100,6 +100,10 @@ describe('starting the built app', () => {
     const result = await runApp({ checks: 'leaks before the app ends', env })
     expect(result.check()?.result).toBe(expected)
     expect(result.check()?.reasons.join()).toContain('The app ended by itself')
+    if (expected === 'fail') {
+      expect(result.check()?.details).toMatchObject({ walks: { fresh: { result: 'invalid' } } })
+      expect(result.check()?.reasons[0]).not.toContain('no growth')
+    }
   })
 
   test('an app that ends early is invalid, with what it said', async () => {

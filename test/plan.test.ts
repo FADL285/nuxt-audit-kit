@@ -81,6 +81,12 @@ describe('page plan', () => {
     const routes = [{ path: '/find?q=[q]', params: { q: ['C++', ...slugs(6)] } }]
     const { fresh } = plan({ routes, skip: ['/find?q=C%2b%2b'] })
     expect(fresh.flat().join()).not.toContain('C%2B')
+
+    // A lone '%' beside the code changes nothing, and an encoded '%' makes it another page.
+    const odd = [{ path: '/find?rate=50%&q=[q]', params: { q: ['+', '%252b', ...slugs(5)] } }]
+    const pages = plan({ routes: odd, skip: ['/find?rate=50%&q=%2b'] }).fresh.flat()
+    expect(pages).toContain('/find?rate=50%&q=%252b')
+    expect(pages).not.toContain('/find?rate=50%&q=%2B')
   })
 
   test('a value can hold any text, and stays on the app', () => {

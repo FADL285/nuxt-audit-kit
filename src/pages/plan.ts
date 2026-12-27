@@ -98,10 +98,13 @@ function toPage(path: string): string {
 export function pageKey(path: string): string {
   const page = toPage(path)
   const [pathname = '', search] = page.split(/\?(.*)/s)
-  const key = pathname.replace(/\/+$/, '') + (search ? `?${search}` : '')
+  // Decoding keeps what stands for a special character, such as %2B, which can be written as %2b too.
+  const key = (pathname.replace(/\/+$/, '') + (search ? `?${search}` : '')).replace(
+    /%[\da-f]{2}/gi,
+    (code) => code.toUpperCase(),
+  )
   try {
-    // It keeps what stands for a special character, such as %2B, which can be written as %2b too.
-    return decodeURI(key).replace(/%[\da-f]{2}/gi, (code) => code.toUpperCase())
+    return decodeURI(key)
   } catch {
     return key
   }
