@@ -1,0 +1,19 @@
+{
+  "name": "nuxt-audit-kit-sample-app",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "^22.22.3 || ^24.15.0 || >=26.0.0"
+  },
+  "scripts": {
+    "build": "nuxt build",
+    "start": "node .output/server/index.mjs",
+    "test": "node --test test/modes.ts"
+  },
+  "dependencies": {
+    "nuxt": "^4.7.1"
+  },
+  "devDependencies": {
+    "playwright": "1.63.0"
+  }
+}
