@@ -88,7 +88,8 @@ beforeAll(async () => {
   return () => void server.close()
 })
 
-describe.concurrent('on made-up pages', () => {
+// One at a time: several browsers at once slow down the tests of other files.
+describe('on made-up pages', () => {
   test(
     'a page that writes in every way is shown, and only its query arrives',
     LIMIT,
