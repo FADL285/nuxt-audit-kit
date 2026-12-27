@@ -41,6 +41,8 @@ export async function runCommand(options: {
   config?: object | string
   env?: Record<string, string>
   folder?: string
+  /** The command itself. Left out, it has the stand-in checks. */
+  bin?: string
   /** Sent once the check prints `waiting`. */
   signal?: NodeJS.Signals
 }) {
@@ -49,7 +51,7 @@ export async function runCommand(options: {
   const text = typeof config === 'string' ? config : JSON.stringify(config)
   writeFileSync(join(folder, 'config.json'), text)
 
-  const child = spawn(process.execPath, [bin, ...args], {
+  const child = spawn(process.execPath, [options.bin ?? bin, ...args], {
     cwd: folder,
     env: { ...process.env, HOME: folder, STAND_INS: checks, ...options.env },
   })
