@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest'
-import { judgeWalk, judgeWalks, type Result, type WalkJudgement } from '../src/growth/judge.js'
+import { judgeWalk, judgeWalks, type WalkJudgement } from '../src/growth/judge.js'
 import { METRICS, type Metric, ROUNDS } from '../src/growth/settings.js'
+import type { Result } from '../src/results/result.js'
 
 const MIB = 1024 ** 2
 const FIRST_LOOK = ROUNDS.warmUp + ROUNDS.measured
@@ -79,11 +80,12 @@ describe('heap readings of a whole walk', () => {
 
 describe('windows', () => {
   test.each([
-    ['flat', FLAT, 81, 99],
-    ['borderline', BORDERLINE, 90, 110],
-    ['grown', GROWN, 108, 132],
-  ] as const)('%s, with the numbers behind it', (shape, readings, growth, rise) => {
+    ['flat', FLAT, 5009, 81, 99],
+    ['borderline', BORDERLINE, 5010, 90, 110],
+    ['grown', GROWN, 5012, 108, 132],
+  ] as const)('%s, with the numbers behind it', (shape, readings, start, growth, rise) => {
     expect(nodes([...readings]).metrics.domNodes?.measured).toEqual({
+      start,
       growth,
       rise,
       slope: rise / 11,

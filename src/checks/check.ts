@@ -1,4 +1,5 @@
 import type { Config } from '../config/load.js'
+import type { FreshWalk, WalkJudgement } from '../growth/judge.js'
 import type { PagePlan, PlanSettings } from '../pages/plan.js'
 import type { Result } from '../results/result.js'
 import type { RunningTarget, StartOptions } from '../target/start.js'
@@ -16,6 +17,8 @@ export interface Check {
   readonly tools: readonly string[]
   /** True when it can't work with the address of an app that is already running. */
   readonly needsBuiltOutput: boolean
+  /** What a `pass` can't promise, in plain sentences for the report. */
+  readonly limits: readonly string[]
   /** Which list of `allowedHosts` in the config the app's server gets during this check. */
   readonly allowedHosts: keyof Config['allowedHosts']
   readonly workload: Workload
@@ -49,8 +52,19 @@ export interface Outcome {
   result: Result
   /** Plain sentences for the developer, most important first. */
   reasons: string[]
-  /** The numbers behind the result, in the check's own shape. Must be JSON. */
-  details?: Record<string, unknown>
+  details?: CheckDetails
+}
+
+/** The numbers behind the result. Must be JSON. The report shows the parts named here. */
+export interface CheckDetails {
+  /** From the growth rule, for a check that judges memory. */
+  walks?: { repeat: WalkJudgement; fresh: FreshWalk }
+  /** Hosts the browser tried to reach and couldn't, as `host:port`. The runner adds the server's. */
+  blockedHosts?: string[]
+  /** Remote hosts the browser did reach, as `host:port`. The runner adds the server's. */
+  remoteHosts?: string[]
+  /** Anything else is saved for agents, in the check's own shape. */
+  [name: string]: unknown
 }
 
 interface ReadingPosition {

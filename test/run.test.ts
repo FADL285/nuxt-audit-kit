@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, test } from 'vitest'
+import { GROWTH_LIMITS } from '../src/growth/limits.js'
 import { runCommand, tempFolder, validConfig } from './stand-ins.js'
 
 describe('results', () => {
@@ -40,6 +41,7 @@ describe('results', () => {
       startedAt: '',
       durationMs: 0,
       readings: [{ walk: 'repeat', phase: 'measured', round: 1, values: { heapBytes: 100 } }],
+      limits: GROWTH_LIMITS,
       remoteHosts: { used: [], blocked: [] },
       details: { threshold: 5 },
     })
@@ -55,7 +57,7 @@ test('long output reaches a pipe in full', async () => {
   const { status, stdout } = await runCommand({ checks: 'chatty' })
   expect(status).toBe(0)
   expect(stdout.length).toBeGreaterThan(2_000_000)
-  expect(stdout).toMatch(/\nResults: .*\n$/)
+  expect(stdout).toMatch(/\nResults: .*\nReport: .*\n$/)
 })
 
 describe('run files', () => {
@@ -88,7 +90,7 @@ describe('run files', () => {
       config: { ...validConfig, env: ['API_TOKEN'] },
       env: { API_TOKEN: 'made-up-value' },
     })
-    const files = ['run.json', 'summary.json'].map((name) =>
+    const files = ['run.json', 'summary.json', 'report.html'].map((name) =>
       readFileSync(join(result.runFolder, name), 'utf8'),
     )
     expect(files.join() + result.stdout + result.stderr).not.toContain('made-up-value')

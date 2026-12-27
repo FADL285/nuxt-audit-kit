@@ -1,4 +1,4 @@
-import type { Reading } from '../checks/check.js'
+import type { CheckDetails, Reading } from '../checks/check.js'
 import type { Config } from '../config/load.js'
 import type { RemoteHosts } from '../target/start.js'
 import type { Result } from './result.js'
@@ -41,11 +41,13 @@ export interface CheckSummary {
   startedAt: string
   durationMs: number
   readings: Reading[]
+  /** What a `pass` can't promise. */
+  limits: readonly string[]
   /**
    * Hosts on other machines that the app's own server connected to, or was stopped from reaching.
    * `null` means unknown. The kit can't see or stop the connections of an app at an address, and
    * its list can also be lost during a run, which makes the check `invalid`.
    */
   remoteHosts: RemoteHosts | null
-  details: Record<string, unknown>
+  details: CheckDetails
 }

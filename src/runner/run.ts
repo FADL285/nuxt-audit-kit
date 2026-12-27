@@ -3,6 +3,7 @@ import { resolve } from 'node:path'
 import type { Check } from '../checks/check.js'
 import { type Config, ConfigError } from '../config/load.js'
 import { planPages } from '../pages/plan.js'
+import { writeReport } from '../report/write.js'
 import {
   type CheckSummary,
   FORMAT_VERSION,
@@ -24,8 +25,15 @@ export interface RunRequest {
   config: Config
 }
 
+export interface FinishedRun {
+  folder: string
+  summary: SummaryFile
+  /** The path of the report page, or nothing if it couldn't be written. */
+  report: string | undefined
+}
+
 /** Runs the checks one after another and saves what happened, also when the run is stopped. */
-export async function run(request: RunRequest): Promise<{ folder: string; summary: SummaryFile }> {
+export async function run(request: RunRequest): Promise<FinishedRun> {
   const { command, checks, configFile, config } = request
   refuseAddressWhereOutputIsNeeded(checks, config)
   const planned = checks.map((check) => ({ check, plan: planPages(config, check.workload) }))
@@ -66,9 +74,19 @@ export async function run(request: RunRequest): Promise<{ folder: string; summar
       checks: results,
     }
     writeJson(folder, 'summary.json', summary)
-    return { folder, summary }
+    return { folder, summary, report: tryToWriteReport(folder) }
   } finally {
     for (const name of STOP_SIGNALS) process.off(name, onStopSignal)
+  }
+}
+
+/** The results are already saved, so a fault in the page must not change the outcome. */
+function tryToWriteReport(folder: string): string | undefined {
+  try {
+    return writeReport(folder)
+  } catch (error) {
+    console.error("Warning: the report page couldn't be written.", error)
+    return undefined
   }
 }
 
