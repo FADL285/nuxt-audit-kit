@@ -10,7 +10,7 @@ import { describe, expect, onTestFinished, type TestContext, test, vi } from 'vi
 import type { MemoryReading } from '../src/checks/server-memory/memory-reader.js'
 import { PageRequests } from '../src/checks/server-memory/page-requests.js'
 import { problemWithReading } from '../src/checks/server-memory/walk.js'
-import { runCommand, tempFolder, validConfig } from './stand-ins.js'
+import { runCommand, tempFolder, validConfig, walkOf } from './stand-ins.js'
 
 const path = (relative: string) => fileURLToPath(new URL(relative, import.meta.url))
 const bin = path('../dist/cli.js')
@@ -118,7 +118,7 @@ describe('what a page says about its data', { concurrent: true, timeout: 30_000 
       inMode(`data request gets ${status}`, { noFreshPages: true }),
     )
     expect(summary.result, summary.reasons.join('\n')).toBe('warn')
-    expect(summary.details.walks?.repeat.result).toBe('pass')
+    expect(walkOf(summary.details, 'repeat')).toMatchObject({ result: 'pass' })
     expect(summary.reasons.join('\n')).toContain(
       `A data request was refused with status ${status} on /odd. It probably needs a login`,
     )
@@ -139,8 +139,9 @@ describe('pages that are never repeated', { concurrent: true, timeout: 60_000 },
     const { summary } = await check(context, inMode('fine', { routes, noFreshPages }))
     expect(summary.reasons.join('\n')).toContain(reason)
     expect(summary.result, summary.reasons.join('\n')).toBe(result)
-    const walked = summary.details.walks?.fresh
-    expect(typeof walked === 'object' ? walked.result : walked).toBe(fresh)
+    expect(walkOf(summary.details, 'fresh')).toMatchObject(
+      fresh === 'pass' ? { result: fresh } : { skipped: fresh },
+    )
   })
 })
 
@@ -161,10 +162,10 @@ test.concurrent.for<[string, string]>([
     expect(status).toBe(1)
     expect(summary.reasons[0]).toContain('kept growing in the confirmation rounds.')
     expect(summary.reasons.join('\n')).toContain(reason)
-    expect(summary.details.walks).toMatchObject({
-      repeat: { result: 'fail' },
-      fresh: { result: 'invalid' },
-    })
+    expect(summary.details.walks).toMatchObject([
+      { name: 'repeat', result: 'fail' },
+      { name: 'fresh', result: 'invalid' },
+    ])
   },
 )
 
@@ -208,8 +209,10 @@ describe.skipIf(!existsSync(sampleApp) && !process.env.CI)(
       const { walks, statuses, nodeVersion } = summary.details
       expect(summary.reasons[0]).toBeTruthy()
       expect(summary.result, summary.reasons.join('\n')).toBe(result)
-      expect(walks?.repeat.result).toBe(repeat)
-      expect(walks?.fresh).toMatchObject({ result: fresh })
+      expect(walks).toMatchObject([
+        { name: 'repeat', result: repeat },
+        { name: 'fresh', result: fresh },
+      ])
       expect(nodeVersion).toBe(process.versions.node)
 
       const rounds = (walk: string) => summary.readings.filter((r) => r.walk === walk).length

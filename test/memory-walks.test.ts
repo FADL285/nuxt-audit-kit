@@ -1,6 +1,11 @@
 import { describe, expect, test } from 'vitest'
 import type { ReadingInput } from '../src/checks/check.js'
-import { MEMORY_ROUNDS, type MemoryValues, measureMemory } from '../src/checks/memory-walks.js'
+import {
+  MEMORY_ROUNDS,
+  type MemoryValues,
+  measureMemory,
+  planPageWalks,
+} from '../src/checks/memory-walks.js'
 import { ROUNDS } from '../src/growth/settings.js'
 
 const FIRST_ROUNDS = ROUNDS.warmUp + ROUNDS.measured
@@ -31,13 +36,12 @@ async function measure(options: {
   const calls: string[] = []
   const recorded: ReadingInput[] = []
   const outcome = measureMemory(
+    { record: (reading) => void recorded.push(reading) },
     {
-      config: { noFreshPages },
-      plan: { repeat: [], fresh: [], freshProblems },
-      record: (reading: ReadingInput) => void recorded.push(reading),
-    } as never,
-    {
-      rounds: { repeat: pages('repeat'), fresh: fresh ? pages('fresh') : [] },
+      ...planPageWalks(
+        { config: { noFreshPages }, plan: { freshProblems } },
+        { repeat: pages('repeat'), fresh: fresh ? pages('fresh') : [] },
+      ),
       async open(name) {
         calls.push(`open ${name}`)
         let round = 0
@@ -118,10 +122,13 @@ describe('the result', () => {
 
   test('without fresh pages it is a warn, unless the app has none', async () => {
     const missing = await outcomeOf({ repeat: flat, freshProblems: ['Add more values.'] })
-    expect(missing).toMatchObject({ result: 'warn', details: { walks: { fresh: 'not-measured' } } })
+    expect(missing).toMatchObject({
+      result: 'warn',
+      details: { walks: [{}, { skipped: 'not-measured' }] },
+    })
     expect(missing.reasons).toContain('Add more values.')
     const none = await outcomeOf({ repeat: flat, noFreshPages: true })
-    expect(none).toMatchObject({ result: 'pass', details: { walks: { fresh: 'none' } } })
+    expect(none).toMatchObject({ result: 'pass', details: { walks: [{}, { skipped: 'none' }] } })
   })
 
   test('what was left out turns a pass into a warn, and changes nothing else', async () => {
@@ -133,5 +140,58 @@ describe('the result', () => {
     expect((await outcomeOf({ repeat: leak, fresh: flat, missedContent: true })).result).toBe(
       'fail',
     )
+  })
+})
+
+describe('walks with names of their own', () => {
+  async function measureNamed(readers: Record<string, Reader>) {
+    const opened: string[] = []
+    const outcome = await measureMemory(
+      { record() {} },
+      {
+        walks: Object.keys(readers).map((name) => ({ name, title: name, rounds: [] })),
+        async open(name) {
+          opened.push(name)
+          let round = 0
+          return {
+            async visit() {},
+            read: async () => (readers[name] as Reader)(++round),
+            close() {},
+          }
+        },
+        missedContent: () => false,
+      },
+    )
+    return { opened, outcome }
+  }
+
+  test('each one is judged, and the worst decides', async () => {
+    const { outcome } = await measureNamed({ menu: flat, filter: leak, scroll: flat })
+    expect(outcome.result).toBe('fail')
+    expect(outcome.details?.walks).toMatchObject([
+      { name: 'menu', result: 'pass' },
+      { name: 'filter', result: 'fail' },
+      { name: 'scroll', result: 'pass' },
+    ])
+  })
+
+  test('a leak stays found when a later walk breaks, and the rest is not measured', async () => {
+    const broken = breaksAt(4, flat)
+    const walks = { menu: flat, filter: leak, form: flat, list: broken, scroll: leak }
+    const { opened, outcome } = await measureNamed(walks)
+    expect(opened).toEqual(['menu', 'filter', 'form', 'list'])
+    expect(outcome.result).toBe('fail')
+    expect(outcome.details?.walks).toMatchObject([
+      { name: 'menu', result: 'pass' },
+      { name: 'filter', result: 'fail' },
+      { name: 'form', result: 'pass' },
+      { name: 'list', result: 'invalid', reason: 'Round 4 broke.' },
+      { name: 'scroll', result: 'invalid', reason: expect.stringContaining('Not measured') },
+    ])
+  })
+
+  test('a walk that breaks before any leak ends the check', async () => {
+    const walks = { menu: flat, filter: breaksAt(4, flat), scroll: leak }
+    await expect(measureNamed(walks)).rejects.toThrow('Round 4 broke.')
   })
 })

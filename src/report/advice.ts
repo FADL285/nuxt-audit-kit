@@ -1,4 +1,9 @@
-import type { MetricJudgement, WalkJudgement } from '../growth/judge.js'
+import {
+  isJudged,
+  type JudgedWalk,
+  type MetricJudgement,
+  type WalkJudgement,
+} from '../growth/judge.js'
 import type { Metric } from '../growth/settings.js'
 import type { CheckSummary } from '../results/files.js'
 import type { Result } from '../results/result.js'
@@ -58,7 +63,7 @@ export function fixesFor(check: CheckSummary): string[] {
       `If the app needs ${blocked.join(', ')}, add it to this check's list in allowedHosts. ${variable ? `Write the real host there, not ${variable}. ` : ''}Otherwise turn off what calls it.`,
     )
   }
-  if (walks?.fresh === 'not-measured') {
+  if (walks?.some((walk) => !isJudged(walk) && walk.skipped === 'not-measured')) {
     fixes.push(
       'Add more parameter values to the routes in the config. If the app really has no such pages, set noFreshPages to true.',
     )
@@ -73,7 +78,6 @@ export function fixesFor(check: CheckSummary): string[] {
 export function suggestionsFor(check: CheckSummary): string[] {
   const { walks } = check.details
   if (!walks) return []
-  const { repeat, fresh } = walks
   // The numbers of an invalid walk can't be trusted, so they give no leads.
   const suspects = judgedWalks(check).filter(isSuspect)
   const grew = (metric: Metric) => suspects.some(({ metrics }) => isSuspect(metrics[metric]))
@@ -81,11 +85,14 @@ export function suggestionsFor(check: CheckSummary): string[] {
   const inBrowser = judgedWalks(check).some(({ metrics }) => metrics.domNodes)
   const suggestions: string[] = []
 
-  if (typeof fresh === 'object' && isSuspect(fresh) && repeat.result === 'pass') {
+  // Only the checks that visit pages make both of these.
+  const [repeat, fresh] = ['repeat', 'fresh'].map((name) => walks.find((w) => w.name === name))
+  const both = repeat && fresh && isJudged(repeat)
+  if (both && isJudged(fresh) && isSuspect(fresh) && repeat.result === 'pass') {
     suggestions.push(
       'Only new pages made it grow, so something may be kept once per page. Look for caches or stores keyed by address, id or slug, and give them a size limit.',
     )
-  } else if (isSuspect(repeat)) {
+  } else if (both && isSuspect(repeat)) {
     suggestions.push(
       'The same pages made it grow, so something may be added on every visit. Look for lists, maps or subscriptions that are added to and never cleared.',
     )
@@ -126,9 +133,8 @@ export function suggestionsFor(check: CheckSummary): string[] {
   return suggestions
 }
 
-function judgedWalks({ details: { walks } }: CheckSummary): WalkJudgement[] {
-  if (!walks) return []
-  return typeof walks.fresh === 'object' ? [walks.repeat, walks.fresh] : [walks.repeat]
+function judgedWalks({ details: { walks } }: CheckSummary): JudgedWalk[] {
+  return (walks ?? []).filter(isJudged)
 }
 
 function isSuspect(judged: { result: Result | null } | undefined): boolean {

@@ -47,6 +47,10 @@ describe('results', () => {
       reasons: ['It stayed flat.'],
       startedAt: '',
       durationMs: 0,
+      walks: [
+        expect.objectContaining({ name: 'repeat', title: 'Repeat walk' }),
+        expect.objectContaining({ name: 'fresh', title: 'Fresh walk' }),
+      ],
       readings: [{ walk: 'repeat', phase: 'measured', round: 1, values: { heapBytes: 100 } }],
       limits: GROWTH_LIMITS,
       remoteHosts: { used: [], blocked: [] },
@@ -71,14 +75,14 @@ describe('run files', () => {
   test('run.json records the settings, versions and machine', async () => {
     const result = await runCommand({})
     expect(result.runFile()).toMatchObject({
-      formatVersion: 1,
+      formatVersion: 2,
       command: 'all',
       configFile: join(result.folder, 'config.json'),
       config: { name: 'shop', target: { output: join(result.folder, '.output') } },
       versions: { node: process.versions.node },
       machine: { platform: process.platform, arch: process.arch },
     })
-    expect(result.summary()).toMatchObject({ formatVersion: 1, app: 'shop' })
+    expect(result.summary()).toMatchObject({ formatVersion: 2, app: 'shop' })
   })
 
   test('a missing reading is null, and a real zero stays zero', async () => {

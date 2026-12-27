@@ -14,6 +14,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { onTestFinished } from 'vitest'
+import type { CheckDetails } from '../src/checks/check.js'
 import type { RunFile, SummaryFile } from '../src/results/files.js'
 
 const standIns = fileURLToPath(new URL('fixtures/stand-ins.mjs', import.meta.url))
@@ -25,6 +26,10 @@ export const validConfig = {
   noFreshPages: true,
   results: 'results',
 }
+
+/** What came of one walk. */
+export const walkOf = ({ walks }: CheckDetails, name: string) =>
+  walks?.find((walk) => walk.name === name)
 
 /** A test that runs beside others in its file has to pass its own `onTestFinished`. */
 export function tempFolder(onFinished = onTestFinished): string {

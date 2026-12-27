@@ -1,11 +1,17 @@
 import type { Reading } from '../checks/check.js'
-import type { MetricJudgement, WalkJudgement } from '../growth/judge.js'
+import {
+  isJudged,
+  type MetricJudgement,
+  type SkipReason,
+  type WalkJudgement,
+} from '../growth/judge.js'
 import { METRICS, type Metric } from '../growth/settings.js'
 import type { Window } from '../growth/window.js'
 import type { CheckSummary } from '../results/files.js'
 
 export interface ReportWalk {
   title: string
+  /** Empty for a walk that the check didn't introduce. */
   about: string
   readings: Reading[]
   /** Missing when the check stopped before it could judge. */
@@ -14,34 +20,34 @@ export interface ReportWalk {
   skipped: string | undefined
 }
 
+const SKIPPED: Record<SkipReason, string> = {
+  'not-measured': 'Not measured, because the config has too few pages for it.',
+  none: 'Skipped, because the config says the app has no such pages.',
+}
+
 /** The walks a check made, or should have made. Empty for a check that took no readings. */
-export function walksOf(check: CheckSummary): ReportWalk[] {
-  const { walks } = check.details
-  const readings = (walk: Reading['walk']) =>
-    check.readings.filter((reading) => reading.walk === walk).sort((a, b) => a.round - b.round)
-  const fresh = walks?.fresh
-  const all: ReportWalk[] = [
-    {
-      title: 'Repeat walk',
-      about: 'The same pages in every round.',
-      readings: readings('repeat'),
-      judgement: walks?.repeat,
-      skipped: undefined,
-    },
-    {
-      title: 'Fresh walk',
-      about: 'New pages of the same types in every round.',
-      readings: readings('fresh'),
-      judgement: typeof fresh === 'object' ? fresh : undefined,
-      skipped:
-        fresh === 'not-measured'
-          ? 'Not measured, because the config has too few pages for it.'
-          : fresh === 'none'
-            ? 'Skipped, because the config says the app has no such pages.'
-            : undefined,
-    },
+export function walksOf({ walks, readings, details }: CheckSummary): ReportWalk[] {
+  const labels = new Map(walks.map((label) => [label.name, label]))
+  const others = [
+    ...(details.walks ?? []),
+    ...readings.map(({ walk }) => ({ name: walk, title: walk })),
   ]
-  return all.filter((walk) => walk.readings.length > 0 || walk.judgement || walk.skipped)
+  for (const { name, title } of others) {
+    if (!labels.has(name)) labels.set(name, { name, title, about: '' })
+  }
+  return [...labels.values()].flatMap(({ name, title, about }) => {
+    const own = readings.filter(({ walk }) => walk === name).sort((a, b) => a.round - b.round)
+    const made = details.walks?.find((walk) => walk.name === name)
+    if (own.length === 0 && !made) return []
+    const isMade = made !== undefined && isJudged(made)
+    return {
+      title,
+      about,
+      readings: own,
+      judgement: isMade ? made : undefined,
+      skipped: made && !isMade ? SKIPPED[made.skipped] : undefined,
+    }
+  })
 }
 
 /** A leak can be plain although its readings are noisy, because the threshold rises with the noise. */
