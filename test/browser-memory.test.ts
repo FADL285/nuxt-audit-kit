@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process'
 import { createSocket } from 'node:dgram'
+import dns from 'node:dns'
 import { once } from 'node:events'
 import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import http from 'node:http'
@@ -22,6 +23,7 @@ const SAMPLE_APP = fileURLToPath(new URL('../sample-app/.output', import.meta.ur
 const FAKE_NETWORK = fileURLToPath(new URL('fixtures/fake-network.cjs', import.meta.url))
 const CLI = fileURLToPath(new URL('../dist/cli.js', import.meta.url))
 const MINUTES = 60_000
+type Done = (error: null, addresses: { address: string; family: number }[]) => void
 /** Below the ports that a system hands out, so no other test can be listening there. */
 const CLOSED_PORT = 21_987
 
@@ -168,6 +170,40 @@ test('the gate closes a connection with a malformed address, and goes on', async
   expect(await ask('a.test:99999')).toBe('')
   expect(await ask('a.test:443')).toContain('403')
   expect([...gate.blocked]).toEqual(['a.test:443'])
+})
+
+test('the gate waits for a distant host, also when another address of it is dead', async () => {
+  // A full queue drops the first packet of a new connection, so connecting takes about a second.
+  const code = `
+    const server = require('node:net').createServer((socket) => socket.on('error', () => {}))
+    server.listen({ port: 0, host: '127.0.0.1', backlog: 1 }, () => {
+      require('node:fs').writeSync(1, String(server.address().port))
+      const start = Date.now()
+      while (Date.now() - start < 700);
+    })`
+  const host = spawn(process.execPath, ['-e', code])
+  cleanups.push(() => host.kill())
+  const port = Number(String((await once(host.stdout, 'data'))[0]))
+  const fillers = Array.from({ length: 4 }, () => connect(port, '127.0.0.1').on('error', () => {}))
+  cleanups.push(() => fillers.forEach((filler) => void filler.destroy()))
+  await sleep(100)
+
+  const lookup = vi.spyOn(dns, 'lookup').mockImplementation(((_: string, __: object, done: Done) =>
+    done(null, [
+      { address: '127.0.0.1', family: 4 },
+      { address: '::1', family: 6 },
+    ])) as never)
+  try {
+    const gate = await openGate([`distant.test:${port}`])
+    cleanups.push(gate.close)
+    const socket = connect(Number(new URL(gate.url).port), '127.0.0.1')
+    socket.write(`CONNECT distant.test:${port} HTTP/1.1\r\nHost: x\r\n\r\n`)
+    const answer = await Promise.race([once(socket, 'data'), once(socket, 'close')])
+    expect(gate.problem).toBeUndefined()
+    expect(String(answer[0])).toContain('200')
+  } finally {
+    lookup.mockRestore()
+  }
 })
 
 // CI builds the sample app first, and must never skip these.
@@ -600,6 +636,24 @@ describe.skipIf(!existsSync(SAMPLE_APP) && !process.env.CI)('on the sample app',
       )
     })
 
+    test('a variable with a ? or # in its value is hidden whole in an error page', {
+      timeout: MINUTES,
+    }, async ({ expect }) => {
+      const values = { DB_URL: 'postgres://shop:made#up@db.test/x', API_KEY: 'made?up#value' }
+      const message = `No answer from ${values.DB_URL} with ${values.API_KEY}`
+      const script = `setInterval(() => {
+        if (location.pathname !== '/en/shipping') return
+        window.useNuxtApp().payload.error = { statusCode: 500, message: '${message}' }
+      }, 5)`
+      const front = await startFront(app.url, { script })
+      const config = { ...short.config, env: Object.keys(values) }
+      const check = await audit({ config, url: front.url, env: values })
+      expect(check.result, check.reason).toBe('invalid')
+      expect(check.reason).toBe(
+        '/en/shipping showed the error page: 500 No answer from [DB_URL] with [API_KEY]',
+      )
+    })
+
     test('a redirect is named without its query', { timeout: MINUTES }, async ({ expect }) => {
       const script = `setInterval(() => {
         if (location.pathname !== '/en/shipping') return
@@ -638,7 +692,7 @@ describe.skipIf(!existsSync(SAMPLE_APP) && !process.env.CI)('on the sample app',
       const gate = await openGate([])
       const browser = await chromium.launch()
       try {
-        const tab = await Tab.open(browser, front.url, '/en', gate, new DataNotes())
+        const tab = await Tab.open(browser, front.url, '/en', gate, new DataNotes(), [])
         const [page] = browser.contexts()[0]?.pages() ?? []
         await page?.evaluate('arm()')
         await tab.read()
