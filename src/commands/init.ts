@@ -37,9 +37,14 @@ export const initCommand: Command = {
     console.log(`Wrote ${path}. Next:
   1. Fill in the app's pages. An agent can do it by following
      ${resolve(import.meta.dirname, '../../docs/config-guide.md')}
-  2. Run 'nuxt-audit-kit validate ${path}'`)
+  2. Run: nuxt-audit-kit validate ${quote(path)}`)
     return 0
   },
+}
+
+/** Writes a path so that it can be copied into a shell. */
+function quote(path: string): string {
+  return /^[\w./-]+$/.test(path) ? path : `'${path.replaceAll("'", "'\\''")}'`
 }
 
 /** Returns false when something is already there, which is then left as it is. */

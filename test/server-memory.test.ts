@@ -102,6 +102,19 @@ describe('what a page says about its data', { concurrent: true, timeout: 30_000 
     expect(summary.reasons.join('\n')).toContain(reason)
     expect(summary.details).toMatchObject(details)
   })
+
+  test.for([401, 403])('data refused with %s gives warn at best', async (status, context) => {
+    const { summary } = await check(
+      context,
+      inMode(`data request gets ${status}`, { noFreshPages: true }),
+    )
+    expect(summary.result, summary.reasons.join('\n')).toBe('warn')
+    expect(summary.details.walks?.repeat.result).toBe('pass')
+    expect(summary.reasons.join('\n')).toContain(
+      `A data request was refused with status ${status} on /odd. It probably needs a login`,
+    )
+    expect(summary.details.refusedData).toEqual({ '/odd': status })
+  })
 })
 
 describe('pages that are never repeated', { concurrent: true, timeout: 60_000 }, () => {
@@ -120,6 +133,20 @@ describe('pages that are never repeated', { concurrent: true, timeout: 60_000 },
     const walked = summary.details.walks?.fresh
     expect(typeof walked === 'object' ? walked.result : walked).toBe(fresh)
   })
+})
+
+test('a page that breaks later does not hide a confirmed leak', {
+  timeout: 60_000,
+}, async (context) => {
+  const routes = [{ path: '/enough/[id]', params: { id: values(58) } }]
+  const { status, summary } = await check(
+    context,
+    inMode('leaks, then breaks', { routes, noFreshPages: false }),
+  )
+  expect(summary.result, summary.reasons.join('\n')).toBe('fail')
+  expect(status).toBe(1)
+  expect(summary.reasons[0]).toContain('kept growing in the confirmation rounds.')
+  expect(summary.reasons[0]).toContain('Fresh walk: /enough/0009 answered with status 500.')
 })
 
 test('an address is refused, because another process has no readable memory', async () => {

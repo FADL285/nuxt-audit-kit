@@ -115,6 +115,21 @@ test('a bare address that nobody looked up needs its own entry', async () => {
   expect((await connect('net', { to, allowed: [`${to}:${port}`] })).said).toBe('connected')
 })
 
+test('a server that listens keeps no listener of the guard', async () => {
+  const folder = tempFolder()
+  const options = JSON.stringify({ allowed: [], log: join(folder, 'log'), preload: '' })
+  const code = `require(${JSON.stringify(guard)}).guardConnections(${options})
+    const server = require('net').createServer()
+    const count = () => server.listenerCount(require('events').errorMonitor)
+    server.listen(0, '127.0.0.1', () => {
+      console.log(count())
+      server.close()
+    })
+    console.log(count())`
+  const { stdout } = await promisify(execFile)(process.execPath, ['-e', code])
+  expect(stdout).toBe('1\n0\n')
+})
+
 test.each(['127.0.0.1', 'localhost'])('%s is always open', async (to) => {
   expect(await connect('net', { to, allowed: [] })).toEqual({ said: 'connected', log: [] })
 })

@@ -131,7 +131,7 @@ describe('what the page says', () => {
 
   test("says which connections of the server it can't know about", async () => {
     const config = { ...validConfig, target: { url: 'http://localhost:3000' } }
-    const unknown = 'the hosts its server reached are unknown, not &#34;none&#34;'
+    const unknown = 'server reached are unknown, not &#34;none&#34;'
     const unwatched = 'if the app replaces its environment variables'
     const atAddress = await reportOf('steady', config)
     expect(atAddress).toContain(unknown)

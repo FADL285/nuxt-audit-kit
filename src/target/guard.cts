@@ -85,13 +85,15 @@ function guardConnections({ allowed, log, preload }: GuardOptions): void {
       function (this: unknown, ...args) {
         const server = this as net.Server
         const emitter: events.EventEmitter = server
+        // Only watches. A normal listener would keep the error from ending the app.
+        const onError = (error: NodeJS.ErrnoException & { port?: number }) => {
+          if (error.code === 'EADDRINUSE' && error.port) report({ port: error.port, taken: true })
+        }
+        emitter.once(events.errorMonitor, onError)
         server.once('listening', () => {
+          emitter.off(events.errorMonitor, onError)
           const address = server.address()
           if (typeof address === 'object' && address) report({ port: address.port, taken: false })
-        })
-        // Only watches. A normal listener would keep the error from ending the app.
-        emitter.once(events.errorMonitor, (error: NodeJS.ErrnoException & { port?: number }) => {
-          if (error.code === 'EADDRINUSE' && error.port) report({ port: error.port, taken: true })
         })
         return listen.apply(this, args)
       },

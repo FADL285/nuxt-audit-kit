@@ -1,6 +1,7 @@
 import { setTimeout as sleep } from 'node:timers/promises'
 import { judgeWalk, type WalkJudgement } from '../../growth/judge.js'
 import { ROUNDS } from '../../growth/settings.js'
+import { noteRefusal, type RefusedData } from '../../pages/data-requests.js'
 import type { CheckContext, ReadingInput } from '../check.js'
 import { createMemoryReader, type MemoryReading } from './memory-reader.js'
 import { type PageAnswer, PageRequests } from './page-requests.js'
@@ -17,7 +18,7 @@ export class BrokenWalk extends Error {}
 /** Pages that count as opened, but that the developer should know something about. */
 export interface PageNotes {
   /** The status of a refused data request, by page. */
-  refusedData: Record<string, number>
+  refusedData: RefusedData
   /** Pages that don't tell whether their data requests worked. */
   uncheckedPages: string[]
 }
@@ -48,7 +49,7 @@ export async function walk(options: WalkOptions): Promise<WalkJudgement> {
       const pagesOfRound = pages[round - 1] ?? []
       const answers = await requests.round(pagesOfRound, signal)
       for (const { page, status, refusedData, unchecked } of answers) {
-        if (refusedData !== undefined) notes.refusedData[page] = refusedData
+        for (const refusal of refusedData) noteRefusal(notes.refusedData, page, refusal)
         if (unchecked && !notes.uncheckedPages.includes(page)) notes.uncheckedPages.push(page)
         if (status !== undefined) statuses[status] = (statuses[status] ?? 0) + 1
       }

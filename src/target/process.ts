@@ -4,6 +4,7 @@ import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { withoutQueries } from '../pages/without-queries.js'
 import { hideEnvValues } from '../runner/hide-env-values.js'
 import type { Connection, GuardOptions, LogEntry } from './connection.js'
 
@@ -199,8 +200,12 @@ function collectOutput(child: ChildProcess, secrets: readonly string[]): () => s
       isCut ||= text.length > limit
       text = text.slice(-limit)
     })
-    // The cut may have gone through a value. What is left of it is shorter than the longest one.
-    return () => hideEnvValues(text, secrets).slice(isCut ? longest : 0)
+    return () => {
+      const hidden = hideEnvValues(text, secrets)
+      // The cut may have gone through a value, or left an address's query without its start. What
+      // is left of a value is shorter than the longest one, and a query ends with its line.
+      return isCut ? hidden.slice(longest).replace(/^.*/, '…') : hidden
+    }
   })
   return () => readers.map((read) => read())
 }
@@ -215,7 +220,7 @@ function usefulLine(outputs: readonly string[]): string {
     lines.flat().find((candidate) => /^[\w.]*error( \[\w+\])?:/i.test(candidate)) ??
     lines.flat().find((candidate) => /error\b/i.test(candidate)) ??
     lines.find((some) => some.length > 0)?.at(-1)
-  return line === undefined ? '' : `It said: ${line.slice(0, 300)}`
+  return line === undefined ? '' : `It said: ${withoutQueries(line).slice(0, 300)}`
 }
 
 /** Another program can still take the port before the app does. */

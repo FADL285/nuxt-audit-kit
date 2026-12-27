@@ -42,6 +42,18 @@ test('init writes a valid config, linked to the schema', () => {
   expect(run(folder, 'validate', 'nuxt-audit-kit.json').status).toBe(0)
 })
 
+test.each(['audit.json', 'audit draft.json', "the shop's $HOME.json"])(
+  'the next command can be copied when the file is %s',
+  (name) => {
+    const folder = appFolder()
+    const command = /Run: nuxt-audit-kit (.*)$/m.exec(run(folder, 'init', name).stdout)?.[1]
+    const shell = spawnSync('sh', ['-c', `"$0" "$1" ${command}`, process.execPath, bin], {
+      cwd: folder,
+    })
+    expect(shell.status, String(shell.stderr)).toBe(0)
+  },
+)
+
 test('the schema link leads to the schema', () => {
   const folder = appFolder()
   run(folder, 'init', 'audit.json')
