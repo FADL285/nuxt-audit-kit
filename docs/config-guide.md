@@ -1,10 +1,10 @@
 # Fill in a config for a Nuxt app
 
-A guide for an agent. You read a Nuxt app and write the config that Nuxt Audit Kit needs to measure its memory. The developer then only reviews it.
+A guide for an agent, or for a developer who fills in the config by hand. You read a Nuxt app and write the config that Nuxt Audit Kit needs to measure its memory. If you are an agent, the developer then only reviews it.
 
 **The config is the only file you create or edit.** Read everything else. If the app needs a change or a build before it can be measured, tell the developer.
 
-In the commands below, `nuxt-audit-kit` stands for `node <kit>/dist/cli.js`, where `<kit>` is the folder this guide's `docs/` is in. Field names and their meaning are in `<kit>/config.schema.json`.
+In the commands below, `nuxt-audit-kit` stands for `node <kit>/dist/cli.js`, where `<kit>` is the folder this guide's `docs/` is in. Field names and their meaning are in `<kit>/config.schema.json`. `<kit>/sample-app/nuxt-audit-kit.json` is a complete example.
 
 ## 1. Create the file
 
@@ -24,7 +24,7 @@ Done when the file exists and `target.output` is the path that the app's build w
 
 Look in all of these, because each one can add or rename pages:
 
-- `.nuxt/routes.mjs`, if it exists. It is generated and holds the final list, but it can be older than the code.
+- `.nuxt/routes.mjs`, if it exists. It is generated and holds the final list, but it can be older than the code. A production build may not leave it there.
 - The pages folder: `app/pages`, or `pages` in an older layout. `srcDir` in the Nuxt config can move it.
 - `definePageMeta` with a `path` or an `alias`, `app/router.options.ts`, and a `pages:extend` hook.
 - Layers named in `extends` or in `layers/`, and modules that add pages. An i18n module usually adds a language prefix.
@@ -39,7 +39,7 @@ Pick pages that differ from each other in components and data. Between similar o
 - Up to 5 fixed pages, including the home page. Two are enough when the rest are alike.
 - The 1 to 3 page types with the most pages, such as products or articles.
 
-More routes make every round longer without making the result clearer.
+Pick enough different pages. With very few, a small leak that is kept on each visit can stay hidden, because each round has fewer visits. More than this only makes a run longer.
 
 Write each one as a visitor's address, after any redirect: `/en`, not a `/` that redirects to `/en`.
 
@@ -49,6 +49,12 @@ Write each one as a visitor's address, after any redirect: `/en`, not a `/` that
 | `blog/[...slug].vue`  | `/blog/[slug]`. A value may contain slashes: `2026/first-post`               |
 | `[[lang]]/about.vue`  | One route per address: `/about`, `/en/about`                                 |
 | `[category]/[id].vue` | `/[category]/[id]`. The first `category` goes with the first `id`, and so on |
+
+The values of a parameter go in `params`, under its name:
+
+```json
+{ "path": "/products/[id]", "params": { "id": ["0001", "0002", "0003"] } }
+```
 
 A parameter with a small fixed set of values, such as a language or a tab, isn't a page type with many pages. Write its pages out as separate routes.
 
@@ -94,7 +100,7 @@ The kit starts the built server with only the variables you name, so a missing n
 - `process.env` in server code, plugins and modules
 - `.env.example`, the README and deployment files
 
-Every name you list must be set before a run, or the check ends as `invalid`. Keep the ones that the running server can't work without. Leave out the ones that only the build needs, and `NODE_ENV` and the ones for the port and host, such as `PORT` and `NITRO_HOST`, which the kit sets. If a variable has a default that works, leave it out and mention it in your summary, so that the developer can add it.
+Every name you list must be set before a run, or the check ends as `invalid`. Keep the ones that the running server can't work without. Leave out the ones that only the build needs, and `NODE_ENV` and the ones for the port and host, such as `PORT` and `NITRO_HOST`, which the kit sets. If a variable has a default that works, leave it out and mention it in your summary, so that the developer can add it. The kit ignores a variable that is set but not named here, and doesn't warn about it.
 
 Write names only. **Read names from a real `.env` file without showing its values:**
 
@@ -137,7 +143,7 @@ The app can also fail to get data from a host that it may reach. Both checks jud
 | is refused with 401 or 403                  | The result can't be better than `warn`, and names the page and status |
 | is refused with another status, such as 404 | It is only mentioned in the reasons                                   |
 
-The kit reads what failed on the server from the data that Nuxt writes into the page as JSON. If `nuxt.config` sets `experimental.renderJsonPayloads` to `false`, it can't read that. Tell the developer to check that the backend works during a run.
+If `nuxt.config` sets `experimental.renderJsonPayloads` to `false`, the kit [can miss data that failed on the server](how-it-works.md#what-the-kit-cant-catch). Tell the developer to check that the backend works during a run.
 
 The kit doesn't log in, so tell the developer which pages in the config need an account or a token that may have run out.
 

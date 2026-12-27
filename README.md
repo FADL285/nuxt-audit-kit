@@ -1,12 +1,27 @@
 # Nuxt Audit Kit
 
-Measures a locally running production build of a Nuxt app and reports whether its memory keeps growing. It measures and explains; it never changes the app.
+Tells you, before a release, whether your Nuxt app keeps using more memory the longer it runs.
 
-**Status:** early work. It has been tested on the sample app in this repository only. It supports Nuxt 4. Nuxt 5 is being tried in a [scheduled job](https://github.com/FADL285/nuxt-audit-kit/actions/workflows/nuxt-5.yml) and isn't supported yet. The [spec](https://github.com/FADL285/nuxt-audit-kit/issues/1) describes the first version.
+It runs the production build of your app on your own machine, opens its pages again and again, and reads the memory after garbage collection. You get one of four results, the numbers behind it, and a report page that explains them. The kit measures and explains. It never changes the app.
+
+It has two checks:
+
+| Check            | Question                                                      |
+| ---------------- | ------------------------------------------------------------- |
+| `browser-memory` | Does a tab keep more memory as a visitor moves between pages? |
+| `server-memory`  | Does the Node server keep more memory as it serves pages?     |
+
+**Status:** early work, tested on the [sample app](sample-app/README.md) in this repository only.
+
+| Version | Support                                                                                                                        |
+| ------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| Nuxt 4  | Supported                                                                                                                      |
+| Nuxt 5  | Not supported yet. A [weekly job](https://github.com/FADL285/nuxt-audit-kit/actions/workflows/nuxt-5.yml) tries the kit on it. |
+| Nuxt 3  | It may work. Nobody tests it, and nothing is promised.                                                                         |
 
 ## Install
 
-You need Node 22.13+ or 24+, on Linux, macOS or Windows through WSL. The kit isn't on npm, so clone and build it:
+You need Linux, macOS, or Windows through WSL, with Node 22.13+ or 24+. The kit isn't on npm, so clone and build it:
 
 ```sh
 git clone https://github.com/FADL285/nuxt-audit-kit.git
@@ -16,122 +31,99 @@ npm run build
 npm link
 ```
 
-`npm link` makes the `nuxt-audit-kit` command available everywhere. Without it, use `node <kit>/dist/cli.js` instead.
+`npm link` makes the `nuxt-audit-kit` command available everywhere. Without it, write `node <kit>/dist/cli.js` instead, where `<kit>` is the folder you cloned.
 
-## First run
+To update the kit later, run `git pull`, `npm install` and `npm run build` in its folder.
 
-1. See if this machine is ready. `doctor` looks for missing tools, low memory, busy ports and processes left by an earlier run, and offers to install the Playwright browser:
+Then see if the machine is ready:
 
-   ```sh
-   nuxt-audit-kit doctor
-   ```
+```sh
+nuxt-audit-kit doctor
+```
 
-2. In your Nuxt 4 app, make a production build and write a starter config, `nuxt-audit-kit.json`:
+`doctor` looks for missing tools, low memory, busy ports and processes left by an earlier run. In a terminal it offers to install Chromium for Playwright, which `browser-memory` needs. It ends with `Ready to measure.` or with what to fix.
+
+## See it catch a leak
+
+Try the kit on the sample app first, to see a result that you know is right. The app needs a newer Node than the kit: 22.22.3+, 24.15+ or 26+. In the kit's folder:
+
+```sh
+cd sample-app
+npm ci
+npm run build
+NUXT_PUBLIC_SAMPLE_MODE=server-leak nuxt-audit-kit server-memory nuxt-audit-kit.json
+```
+
+In `server-leak` mode the app keeps some memory for every page it renders. In less than a minute, the check ends with `fail` and opens its report:
+
+```text
+server-memory: fail
+  Repeat walk: JavaScript heap: it grew, and kept growing in the confirmation rounds. External memory: it grew, and kept growing in the confirmation rounds. Fresh walk: JavaScript heap: it grew, and kept growing in the confirmation rounds. External memory: it grew, and kept growing in the confirmation rounds.
+  Measured with Node 22.24.0. If production uses another version, its memory may behave differently.
+Results: ~/nuxt-audit-kit-results/sample-app/2026-12-27T00-20-25Z
+Report: ~/nuxt-audit-kit-results/sample-app/2026-12-27T00-20-25Z/report.html
+```
+
+Now run the same command with `NUXT_PUBLIC_SAMPLE_MODE=clean`. The app keeps nothing, and the result is `pass`. The sample app has [more modes](sample-app/README.md), such as a leak in the browser.
+
+## Audit your app
+
+1. In your app's folder, make a production build and a starter config, `nuxt-audit-kit.json`:
 
    ```sh
    npx nuxt build
    nuxt-audit-kit init
    ```
 
-3. Fill in the config: the pages to visit, the pages to skip, the names of the environment variables the app needs, and the remote hosts it may reach. Your editor completes the fields. You can also give an agent this task:
+2. Fill in the config. It names the pages to open, the pages to skip, the environment variables the app needs and the remote hosts it may reach. An agent can do this for you:
 
    ```text
    Follow <kit>/docs/config-guide.md to fill in nuxt-audit-kit.json for this app.
    ```
 
-4. Look for mistakes. This starts nothing:
+   To do it by hand, follow the same [guide](docs/config-guide.md). Your editor completes and checks the fields.
+
+3. Look for mistakes in the config. This starts nothing:
 
    ```sh
    nuxt-audit-kit validate nuxt-audit-kit.json
    ```
 
-5. Run both checks, one after the other. With a small app this takes a few minutes:
+4. Set the variables that the config names in this terminal. The kit doesn't read `.env` files. **The app gets only the variables you named**, plus a few basics such as `PATH`. Any other one is ignored without a warning, so the app may then run in another way than you expect.
+
+5. Close other heavy programs, keep the machine awake, and run both checks:
 
    ```sh
    nuxt-audit-kit all nuxt-audit-kit.json
    ```
 
-   To run one of them, write its name instead of `all`.
+   They run one after the other and take a few minutes with a small app. No progress is shown until the end. To run one of them, write its name instead of `all`.
 
-The config holds names of environment variables, never their values. Set the values in your terminal: the app gets only the variables that the config names, plus a few basics such as `PATH`.
+## Read the result
 
-## Checks
+| Result    | Meaning                                                          | What to do                                                                     |
+| --------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| `pass`    | No leak was found in what was measured.                          | Read what the check [can't see](docs/how-it-works.md#what-the-kit-cant-catch). |
+| `warn`    | Something is unclear, or a part wasn't measured.                 | Read the reasons, close the gap and run again.                                 |
+| `fail`    | Memory grew, and kept growing in a second set of rounds.         | Look for the leak. The report says where to start.                             |
+| `invalid` | The measurement can't be trusted. It says nothing about the app. | Fix the cause that the reasons name and run again.                             |
 
-Both checks open the same pages in every round, and then start clean and open new pages in every round. That finds memory kept per visit and memory kept once per page. The second part needs 58 different values for each page type. With fewer, the result is `warn` at best.
+**A small leak passes.** On the sample app, `browser-memory` gives `fail` from about 54 KiB of heap kept for each new page, and `server-memory` from about 52 KiB. [The proof](docs/proof.md) has every size.
 
-A data request that fails makes either check `invalid`. One that is refused with status 401 or 403 probably needs a login, so the result is `warn` at best. Other refusals, such as 404, are only mentioned. When the app sets `experimental.renderJsonPayloads` to `false`, neither check can read which data failed on the server, so make sure that its backend works.
+[Read the results](docs/results.md) goes through each one, with the most common reasons and their fixes. It also covers exit codes and the files a run writes.
 
-### `browser-memory`
+## Documentation
 
-Asks whether a tab keeps more memory the longer a visitor moves around. It opens the app in Chromium, moves between the pages with the app's own router, forces garbage collection after every round, and reads the JavaScript heap, DOM nodes and event listeners.
-
-It is `invalid` when a page doesn't open, shows an error page or loads as a new document. When a page asks a host that isn't allowed for data, the result is `warn` at best. This check also works with the address of an app that is already running on this machine.
-
-### `server-memory`
-
-Asks whether the Node server keeps more memory the more pages it serves. It starts the built app with plain Node, so it needs no Docker and no load tool. It opens the pages in the config 4 at a time, forces garbage collection after every round, and reads the JavaScript heap and external memory.
-
-It is `invalid` when a page doesn't answer with HTML and status 200.
-
-## Results
-
-Each check ends with one of four results:
-
-| Result    | Meaning                                                                     |
-| --------- | --------------------------------------------------------------------------- |
-| `pass`    | No leak was found within the limits below.                                  |
-| `warn`    | Something is unclear or wasn't measured. The reasons say what.              |
-| `fail`    | Memory grew, and kept growing in a second set of rounds that confirmed it.  |
-| `invalid` | The measurement can't be trusted. It says nothing about the app: run again. |
-
-The exit code tells a script the same:
-
-| Code | Meaning                                |
-| ---- | -------------------------------------- |
-| 0    | `pass` or `warn`                       |
-| 1    | `fail`                                 |
-| 2    | `invalid`, or `doctor` found a problem |
-| 3    | A mistake in the config or the command |
-
-With several checks, the worst result decides, in this order: `fail`, `invalid`, `warn`, `pass`.
-
-Every run gets a new folder, `~/nuxt-audit-kit-results/<name>/<time>`, and earlier runs are kept. Set `results` in the config to use another folder. The kit warns you if git would track it. The folder holds:
-
-- `run.json`: the settings, versions and machine
-- `summary.json`: the results, the reasons and every reading, for agents and scripts
-- `report.html`: a page that explains the result and works offline
-
-The report opens by itself when you run the command in a terminal, but never in CI. Add `--no-open` to stop that.
-
-### What a `pass` doesn't prove
-
-- **Only the pages in the config were visited.** A leak on another page, behind a login or after a click isn't seen.
-- **A leak smaller than the noise of the readings passes.**
-- **It isn't a load test.** It doesn't say how much memory a container needs or how the app behaves under traffic.
-- **It is one machine.** Production may use another Node version, other data and other settings.
-
-A `fail` has a limit too: a cache that is still filling at the end of the run looks the same as a leak.
-
-## Work on the kit
-
-You also need [gitleaks](https://github.com/gitleaks/gitleaks/releases) 8.30 or newer. `npm install` turns on a Git hook that scans for secrets before each push.
-
-| Task                         | Command                                   |
-| ---------------------------- | ----------------------------------------- |
-| Build                        | `npm run build`                           |
-| Check types                  | `npm run typecheck`                       |
-| Lint and check formatting    | `npm run lint`                            |
-| Fix formatting               | `npm run format`                          |
-| Test (builds first)          | `npm test`                                |
-| Update `config.schema.json`  | `npm run schema`                          |
-| Scan the history for secrets | `npm run scan:secrets`                    |
-| See the command's help       | `node dist/cli.js --help` (after a build) |
-
-## When the secret scan stops a push
-
-Treat a real secret as leaked if it has already reached GitHub, and replace it. Otherwise remove it from the commit that added it. A later commit that deletes it isn't enough, because the scan reads the whole history.
-
-For a false alarm, add `gitleaks:allow` in a comment on that line, in the same commit that added the line (amend or rebase). Adding it in a later commit leaves the push blocked. If that commit can't be rewritten, for example because other branches build on it, put the `Fingerprint` that the scan prints on its own line in a `.gitleaksignore` file at the root and commit it. Explain either one in the pull request.
+| Page                                     | For                                                             |
+| ---------------------------------------- | --------------------------------------------------------------- |
+| [Fill in a config](docs/config-guide.md) | Setting up an app, by hand or with an agent                     |
+| [Read the results](docs/results.md)      | Knowing what a result means and what to do next                 |
+| [How it works](docs/how-it-works.md)     | How memory is measured and judged, and what the kit can't catch |
+| [Proof](docs/proof.md)                   | What the checks were measured to catch on the sample app        |
+| [Contributing](CONTRIBUTING.md)          | Building and testing the kit                                    |
+| [Add a check](docs/add-a-check.md)       | Teaching the kit a new question                                 |
+| [Glossary](GLOSSARY.md)                  | The words these pages use                                       |
+| [Decisions](docs/adr)                    | Why the kit works this way                                      |
 
 ## License
 

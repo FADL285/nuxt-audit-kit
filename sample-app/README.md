@@ -26,6 +26,26 @@ One build serves every mode. The mode is read when the server starts, and an unk
 
 The bounded cache fills during a warm-up of 5 rounds when each round has at least 2 fresh pages.
 
+## Audit it
+
+[`nuxt-audit-kit.json`](nuxt-audit-kit.json) is a ready config with two fixed pages and 60 products. [Install the kit](../README.md#install), build the app, and run this here. The kit starts the app itself:
+
+```sh
+NUXT_PUBLIC_SAMPLE_MODE=browser-leak nuxt-audit-kit all nuxt-audit-kit.json
+```
+
+| Mode                 | `browser-memory`   | `server-memory`    |
+| -------------------- | ------------------ | ------------------ |
+| `clean`              | `pass`             | `pass`             |
+| `browser-leak`       | `fail`             | `pass`             |
+| `browser-leak-fresh` | `fail`, fresh walk | `pass`             |
+| `server-leak`        | `pass`             | `fail`             |
+| `server-leak-fresh`  | `pass`             | `fail`, fresh walk |
+| `bounded-cache`      | `pass`             | `pass`             |
+| `broken`             | `invalid`          | `invalid`          |
+
+"Fresh walk" means that only the walk over new pages finds it. [How it works](../docs/how-it-works.md#two-walks) explains the two walks.
+
 ## Pages
 
 | Address                                    | In `broken` mode                                                                              |
