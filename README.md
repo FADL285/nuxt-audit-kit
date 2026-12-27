@@ -2,7 +2,7 @@
 
 Measures a locally running production build of a Nuxt app and reports whether its memory keeps growing. It measures and explains; it never changes the app.
 
-**Status:** early work. You can prepare a machine and a config today. The two checks, `browser-memory` and `server-memory`, aren't in this version yet, so there is nothing to measure with. The [spec](https://github.com/FADL285/nuxt-audit-kit/issues/1) describes the first version.
+**Status:** early work. It has been tested on the sample app in this repository only. `server-memory` works today, and `browser-memory` isn't in this version yet. The [spec](https://github.com/FADL285/nuxt-audit-kit/issues/1) describes the first version.
 
 ## Install
 
@@ -45,13 +45,19 @@ npm link
    nuxt-audit-kit validate nuxt-audit-kit.json
    ```
 
-5. Run every check. **In this version the command stops here and says that it has no checks yet.**
+5. Run every check. In this version that is `server-memory`:
 
    ```sh
    nuxt-audit-kit all nuxt-audit-kit.json
    ```
 
 The config holds names of environment variables, never their values. Set the values in your terminal: the app gets only the variables that the config names, plus a few basics such as `PATH`.
+
+## Checks
+
+`server-memory` asks whether the Node server keeps more memory the more pages it serves. It starts the built app with plain Node, so it needs no Docker and no load tool. It opens the pages in the config 4 at a time, forces garbage collection after every round, and reads the JavaScript heap and external memory. It does this once with the same pages in every round, and once with new pages in a new server process.
+
+It is `invalid` when a page doesn't answer with HTML and status 200, or when a data request on it failed. A data request refused with a status such as 404 is only mentioned.
 
 ## Results
 
