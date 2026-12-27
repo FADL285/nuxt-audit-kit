@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import {
   existsSync,
   mkdtempSync,
@@ -37,6 +37,16 @@ export function tempFolder(onFinished = onTestFinished): string {
   const folder = realpathSync(mkdtempSync(join(tmpdir(), 'nuxt-audit-kit-')))
   onFinished(() => rmSync(folder, { recursive: true, force: true }))
   return folder
+}
+
+/** For a local server on HTTPS. No browser trusts it by itself. */
+export function makeCertificate(folder: string): { key: Buffer; cert: Buffer } {
+  const [key, cert] = [join(folder, 'key.pem'), join(folder, 'cert.pem')]
+  const made = ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2']
+  execFileSync('openssl', [...made, '-subj', '/CN=localhost', '-keyout', key, '-out', cert], {
+    stdio: 'ignore',
+  })
+  return { key: readFileSync(key), cert: readFileSync(cert) }
 }
 
 /** Runs the command in its own folder, which holds `config.json` and serves as the home folder. */

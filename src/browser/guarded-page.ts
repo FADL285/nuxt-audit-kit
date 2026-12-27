@@ -1,0 +1,167 @@
+import { setTimeout as sleep } from 'node:timers/promises'
+import type { Browser, Page, Request } from 'playwright-core'
+import { type Gate, openGate } from '../checks/browser-memory/gate.js'
+import { connectToRouter, look } from '../checks/browser-memory/in-page.js'
+import { launch } from '../checks/browser-memory/index.js'
+import type { Config } from '../config/load.js'
+import { TargetStarter } from '../target/start.js'
+import { GUARDED_BROWSER, WriteGuard } from './write-guard.js'
+
+const TOTAL_TIMEOUT_MS = 180_000
+const OPEN_TIMEOUT_MS = 30_000
+const ACTION_TIMEOUT_MS = 10_000
+const READY_TIMEOUT_MS = 10_000
+const QUIET_MS = 500
+const LONGEST_SETTLE_MS = 5000
+const POLL_MS = 20
+/** These stay open for as long as the page likes. */
+const ENDLESS = ['eventsource', 'websocket', 'media', 'ping']
+const STOP_SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const
+
+/** What the guards saw, also when the work failed. */
+export interface Guarded<T> {
+  /** Missing when `problem` says why. */
+  value?: T
+  problem?: string
+  blockedWrites: WriteGuard['blocked']
+  /** Writes that a redirect let through. */
+  sentWrites: WriteGuard['sent']
+  blockedHosts: string[]
+}
+
+/**
+ * Starts the app and a browser that can't write, gives one tab to `work`, and stops everything
+ * again. It never throws for something that the app or the page did.
+ */
+export async function withGuardedPage<T>(
+  config: Config,
+  work: (tab: GuardedTab) => Promise<T>,
+): Promise<Guarded<T>> {
+  const stopper = new AbortController()
+  const { signal } = stopper
+  const stop = (reason: string) => stopper.abort(new Error(reason))
+  const onStopSignal = () => stop('Stopped before it was done.')
+  for (const name of STOP_SIGNALS) process.on(name, onStopSignal)
+  const timer = setTimeout(
+    () => stop(`This wasn't done within ${TOTAL_TIMEOUT_MS / 1000} seconds.`),
+    TOTAL_TIMEOUT_MS,
+  )
+
+  const guard = new WriteGuard()
+  const targets = new TargetStarter({ config, list: 'browser', signal, onProblem: stop })
+  let gate: Gate | undefined
+  let browser: Browser | undefined
+  // Everything that waits for the browser then ends at once.
+  const close = async () => void (await browser?.close().catch(() => {}))
+  signal.addEventListener('abort', close, { once: true })
+
+  let value: T | undefined
+  let problem: string | undefined
+  try {
+    const { url } = await targets.start()
+    gate = await openGate(config.allowedHosts.browser, guard)
+    browser = await launch(gate, GUARDED_BROWSER)
+    signal.throwIfAborted()
+    const { origin } = new URL(url)
+    const context = await guard.newContext(browser, origin)
+    context.setDefaultTimeout(ACTION_TIMEOUT_MS)
+    value = await work(new GuardedTab(await context.newPage(), origin))
+  } catch (error) {
+    problem = messageOf(error)
+  } finally {
+    await close()
+    gate?.close()
+    clearTimeout(timer)
+    await targets.stopAll().catch((error) => stop(messageOf(error)))
+    for (const name of STOP_SIGNALS) process.off(name, onStopSignal)
+  }
+  // These are the reasons behind whatever failed in the page.
+  if (signal.aborted) problem = messageOf(signal.reason)
+  else problem = gate?.problem ?? problem
+  return {
+    ...(problem === undefined ? { value: value as T } : { problem }),
+    blockedWrites: guard.blocked,
+    sentWrites: guard.sent,
+    blockedHosts: [...(gate?.blocked ?? [])].sort(),
+  }
+}
+
+/** One tab, with what a step needs around Playwright's own page. */
+export class GuardedTab {
+  readonly page: Page
+  readonly #origin: string
+  readonly #open = new Set<Request>()
+  #lastRequestAt = 0
+  #patienceMs = LONGEST_SETTLE_MS
+
+  constructor(page: Page, origin: string) {
+    this.page = page
+    this.#origin = origin
+    page.on('request', (request) => {
+      if (ENDLESS.includes(request.resourceType())) return
+      this.#open.add(request)
+      this.#lastRequestAt = Date.now()
+    })
+    const end = (request: Request) => {
+      if (this.#open.delete(request)) this.#lastRequestAt = Date.now()
+    }
+    page.on('requestfinished', end)
+    page.on('requestfailed', end)
+  }
+
+  /** Opens a page of the app. Throws when it doesn't show what a visitor should see. */
+  async open(path: string): Promise<OpenedPage> {
+    const response = await this.page
+      .goto(this.#origin + path, { timeout: OPEN_TIMEOUT_MS })
+      .catch((error) => {
+        throw new Error(`${path} didn't open: ${messageOf(error)}`)
+      })
+    const status = response?.status() ?? 0
+    if (status !== 200) throw new Error(`${path} answered with status ${status}.`)
+
+    const isReady = await this.#waitForApp()
+    await this.settle()
+    const { origin, pathname } = new URL(this.page.url())
+    if (origin !== this.#origin) throw new Error(`${path} leads to another site, ${origin}.`)
+    const { error } = await this.page.evaluate(look)
+    if (error !== null) throw new Error(`${path} showed the error page: ${error}`)
+    return { pathname, isReady }
+  }
+
+  /** Waits until no request has been open for a moment. Returns false for a page that never rests. */
+  async settle(): Promise<boolean> {
+    const start = Date.now()
+    while (this.#open.size > 0 || Date.now() - Math.max(start, this.#lastRequestAt) < QUIET_MS) {
+      if (Date.now() - start > this.#patienceMs) {
+        // It won't rest the next time either, and that shouldn't cost as much again.
+        this.#patienceMs = QUIET_MS * 2
+        return false
+      }
+      await sleep(POLL_MS)
+    }
+    return true
+  }
+
+  /** The page's controls do nothing before the app's scripts have taken over. */
+  async #waitForApp(): Promise<boolean> {
+    const deadline = Date.now() + READY_TIMEOUT_MS
+    while (!(await this.page.evaluate(connectToRouter))) {
+      if (Date.now() > deadline) return false
+      await sleep(POLL_MS)
+    }
+    return true
+  }
+}
+
+export interface OpenedPage {
+  /** Where the visitor ended up, which is another page after a redirect. */
+  pathname: string
+  /** False when the app's scripts didn't take over, so that its controls may do nothing. */
+  isReady: boolean
+}
+
+/** Playwright adds its own call log below the first line. */
+function messageOf(error: unknown): string {
+  const [line = ''] = String(error instanceof Error ? error.message : error).split('\n')
+  return line.replace(/^\w+\.\w+: /, '')
+}

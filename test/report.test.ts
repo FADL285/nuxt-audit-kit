@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, test } from 'vitest'
@@ -280,7 +280,12 @@ describe('opening the page', () => {
   // `script` gives the command a real terminal. Its options differ on macOS.
   const hasScript = process.platform === 'linux' && spawnSync('script', ['--version']).status === 0
 
-  test.skipIf(!hasScript)('a real terminal opens it, unless told not to', async () => {
+  // One run for each test, because three in one come close to its time limit on a busy machine.
+  test.skipIf(!hasScript).each([
+    ['opens it', '', {}, true],
+    ["doesn't open it with --no-open", '--no-open', {}, false],
+    ["doesn't open it in CI", '', { CI: 'true' }, false],
+  ] as const)('a real terminal %s', async (_, flag, extra, opens) => {
     const folder = tempFolder()
     const opened = join(folder, 'opened')
     mkdirSync(join(folder, 'bin'))
@@ -289,23 +294,20 @@ describe('opening the page', () => {
     writeFileSync(join(folder, 'config.json'), JSON.stringify(validConfig))
 
     const bin = fileURLToPath(new URL('fixtures/stand-ins.mjs', import.meta.url))
-    const { CI: _, WSL_DISTRO_NAME: __, ...env } = process.env
-    const inTerminal = (extra: Record<string, string>, flag = '') => {
-      rmSync(opened, { force: true })
-      const command = `"${process.execPath}" "${bin}" all config.json ${flag}`
-      const PATH = `${join(folder, 'bin')}:${env.PATH}`
-      const { stdout } = spawnSync('script', ['-qec', command, '/dev/null'], {
-        cwd: folder,
-        env: { ...env, HOME: folder, DISPLAY: ':0', PATH, ...extra },
-        encoding: 'utf8',
-      })
-      return /^Report: (.*?)\r?$/m.exec(stdout)?.[1]
-    }
-
-    const report = inTerminal({})
-    await expect.poll(() => existsSync(opened) && readFileSync(opened, 'utf8')).toBe(`${report}\n`)
-    for (const quiet of [() => inTerminal({}, '--no-open'), () => inTerminal({ CI: 'true' })]) {
-      expect(quiet()).toBeTruthy()
+    const { CI: __, WSL_DISTRO_NAME: ___, ...env } = process.env
+    const command = `"${process.execPath}" "${bin}" all config.json ${flag}`
+    const PATH = `${join(folder, 'bin')}:${env.PATH}`
+    const { stdout } = spawnSync('script', ['-qec', command, '/dev/null'], {
+      cwd: folder,
+      env: { ...env, HOME: folder, DISPLAY: ':0', PATH, ...extra },
+      encoding: 'utf8',
+    })
+    const report = /^Report: (.*?)\r?$/m.exec(stdout)?.[1]
+    expect(report).toBeTruthy()
+    if (opens) {
+      const read = () => existsSync(opened) && readFileSync(opened, 'utf8')
+      await expect.poll(read).toBe(`${report}\n`)
+    } else {
       await new Promise((resolve) => setTimeout(resolve, 300))
       expect(existsSync(opened)).toBe(false)
     }

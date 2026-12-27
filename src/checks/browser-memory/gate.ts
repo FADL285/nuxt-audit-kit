@@ -1,6 +1,7 @@
 import http from 'node:http'
 import net, { type AddressInfo } from 'node:net'
 import type { Duplex } from 'node:stream'
+import { buffer } from 'node:stream/consumers'
 
 /**
  * How long one address of a host may take before the next one is tried. Node's own 250 ms is too short
@@ -18,31 +19,70 @@ export interface Gate {
   close(): void
 }
 
+/** Looks at what the gate can read: plain HTTP with its method and body, and plain WebSockets. */
+export interface GateWatch {
+  /** Added to every answer over plain HTTP. An app's own policy stays, and the browser follows both. */
+  readonly policy: string
+  /** Returns true when the request must not go on. */
+  stops(request: {
+    method: string
+    url: string
+    headers: http.IncomingHttpHeaders
+    body: Buffer
+  }): boolean
+}
+
+const isLocal = (host: string) => /^(localhost|127\.\d+\.\d+\.\d+|\[::1\])$/.test(host)
+/** What a TLS connection starts with. A plain WebSocket starts with its request. */
+const TLS_HANDSHAKE = 0x16
+
 /**
  * A proxy on this machine that every connection of the browser to another machine goes through. It
- * sees what page events don't: redirects, preconnects, workers and WebSockets.
+ * sees what page events don't: redirects, preconnects, workers and WebSockets. With a `watch`, the
+ * browser also has to send what stays on this machine through it.
  */
-export async function openGate(allowedHosts: readonly string[]): Promise<Gate> {
+export async function openGate(allowedHosts: readonly string[], watch?: GateWatch): Promise<Gate> {
   const used = new Set<string>()
   const blocked = new Set<string>()
   const sockets = new Set<Duplex>()
   let problem: string | undefined
 
-  const mayPass = (host: string) => {
+  const mayPass = (host: string, hostname: string) => {
+    if (watch && isLocal(hostname)) return true
     const allowed = allowedHosts.includes(host)
     ;(allowed ? used : blocked).add(host)
     return allowed
   }
-  const unreachable = (host: string, { code, message }: NodeJS.ErrnoException) => {
+  const unreachable = (
+    host: string,
+    hostname: string,
+    { code, message }: NodeJS.ErrnoException,
+  ) => {
+    // Something else on this machine that isn't running says nothing about the allowed hosts.
+    if (isLocal(hostname)) return
     problem ??= `The browser couldn't reach ${host} (${code ?? message}).`
   }
 
   // Plain HTTP. Closing without an answer, so that the page doesn't take it for the host's own.
-  const server = http.createServer((request, response) => {
+  const server = http.createServer(async (request, response) => {
     if (!URL.canParse(request.url ?? '')) return void request.socket.destroy()
     const url = new URL(request.url ?? '')
     const host = `${url.hostname}:${url.port || 80}`
-    if (!mayPass(host)) return void request.socket.destroy()
+
+    // Read to its end before anything is sent, because the end can change what it means.
+    let body: Buffer | undefined
+    if (watch) {
+      try {
+        body = await buffer(request)
+      } catch {
+        return void request.socket.destroy()
+      }
+      const { method = '', headers } = request
+      if (watch.stops({ method, url: url.href, headers, body })) {
+        return void request.socket.destroy()
+      }
+    }
+    if (!mayPass(host, url.hostname)) return void request.socket.destroy()
 
     const { 'proxy-connection': _, ...headers } = request.headers
     const options = {
@@ -51,17 +91,19 @@ export async function openGate(allowedHosts: readonly string[]): Promise<Gate> {
       autoSelectFamilyAttemptTimeout: ADDRESS_TIMEOUT_MS,
     }
     const onward = http.request(url, options, (answer) => {
-      response.writeHead(answer.statusCode ?? 502, answer.rawHeaders)
+      const policy = watch ? ['Content-Security-Policy', watch.policy] : []
+      response.writeHead(answer.statusCode ?? 502, [...answer.rawHeaders, ...policy])
       answer.on('error', () => response.destroy())
       answer.pipe(response)
     })
     onward.on('error', (error) => {
-      if (!response.headersSent && !response.destroyed) unreachable(host, error)
+      if (!response.headersSent && !response.destroyed) unreachable(host, url.hostname, error)
       response.destroy()
     })
     // The page may leave before the answer is complete.
     response.on('close', () => onward.destroy())
-    request.pipe(onward)
+    if (body) onward.end(body)
+    else request.pipe(onward)
   })
 
   // HTTPS and every kind of WebSocket.
@@ -70,7 +112,7 @@ export async function openGate(allowedHosts: readonly string[]): Promise<Gate> {
     const url = new URL(`https://${request.url}`)
     const host = `${url.hostname}:${url.port || 443}`
     socket.on('error', () => socket.destroy())
-    if (!mayPass(host)) return void socket.end('HTTP/1.1 403 Forbidden\r\n\r\n')
+    if (!mayPass(host, url.hostname)) return void socket.end('HTTP/1.1 403 Forbidden\r\n\r\n')
 
     const onward = net.connect({
       host: url.hostname.replace(/^\[|\]$/g, ''),
@@ -81,11 +123,22 @@ export async function openGate(allowedHosts: readonly string[]): Promise<Gate> {
     onward.on('connect', () => {
       connected = true
       socket.write('HTTP/1.1 200 Connection established\r\n\r\n')
-      onward.write(head)
-      onward.pipe(socket).pipe(onward)
+      const begin = (first: Buffer) => {
+        if (watch && first[0] !== TLS_HANDSHAKE) {
+          const [, path = '/'] = /^\S+ (\S+)/.exec(first.toString('latin1')) ?? []
+          const address = `ws://${request.url}${path}`
+          const seen = { method: 'WebSocket', headers: {}, body: Buffer.alloc(0) }
+          watch.stops({ ...seen, url: URL.canParse(address) ? address : `ws://${request.url}` })
+          return void socket.destroy()
+        }
+        onward.write(first)
+        onward.pipe(socket).pipe(onward)
+      }
+      if (watch && head.length === 0) socket.once('data', begin)
+      else begin(head)
     })
     onward.on('error', (error) => {
-      if (!connected && !socket.destroyed) unreachable(host, error)
+      if (!connected && !socket.destroyed) unreachable(host, url.hostname, error)
       socket.destroy()
     })
     socket.on('close', () => onward.destroy())

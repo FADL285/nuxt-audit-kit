@@ -105,12 +105,14 @@ function withNotes({ result, reasons, details }: Outcome, gate: Gate, data: Data
   }
 }
 
-function launch(gate: Gate): Promise<Browser> {
+/** With `args`, also sends what stays on this machine through the gate. */
+export function launch(gate: Gate, args?: readonly string[]): Promise<Browser> {
+  // Later entries win: nothing is local by default, and then only this machine is.
+  const local = args ? '' : ',localhost,127.0.0.0/8,[::1]'
   return playwright.launch({
-    // Later entries win: nothing is local by default, and then only this machine is.
-    proxy: { server: gate.url, bypass: '<-loopback>,localhost,127.0.0.0/8,[::1]' },
+    proxy: { server: gate.url, bypass: `<-loopback>${local}` },
     // WebRTC would otherwise go around the proxy.
-    args: ['--force-webrtc-ip-handling-policy=disable_non_proxied_udp'],
+    args: ['--force-webrtc-ip-handling-policy=disable_non_proxied_udp', ...(args ?? [])],
     // Otherwise Playwright ends the whole process on Ctrl+C, before the run is saved.
     handleSIGINT: false,
     handleSIGTERM: false,
