@@ -4,6 +4,7 @@ import { isRefusal, noteRefusal, type RefusedData } from '../../pages/data-reque
 import { readNuxtErrors } from '../../pages/nuxt-errors.js'
 import { pageKey } from '../../pages/plan.js'
 import { withoutQueries } from '../../pages/without-queries.js'
+import { hideEnvValues } from '../../runner/hide-env-values.js'
 import type { Gate } from './gate.js'
 import { changePage, connectToRouter, look } from './in-page.js'
 
@@ -40,6 +41,7 @@ export class Tab {
   readonly #origin: string
   readonly #gate: Gate
   readonly #data: DataNotes
+  readonly #secrets: readonly string[]
   readonly #context: BrowserContext
   readonly #page: Page
   readonly #devtools: CDPSession
@@ -59,12 +61,14 @@ export class Tab {
     origin: string,
     gate: Gate,
     data: DataNotes,
+    secrets: readonly string[],
     page: Page,
     devtools: CDPSession,
   ) {
     this.#origin = origin
     this.#gate = gate
     this.#data = data
+    this.#secrets = secrets
     this.#context = page.context()
     this.#page = page
     this.#devtools = devtools
@@ -78,11 +82,12 @@ export class Tab {
     path: string,
     gate: Gate,
     data: DataNotes,
+    secrets: readonly string[],
   ): Promise<Tab> {
     // A local app often has a certificate of its own making.
     const context = await browser.newContext({ ignoreHTTPSErrors: origin.startsWith('https:') })
     const page = await context.newPage()
-    const tab = new Tab(origin, gate, data, page, await context.newCDPSession(page))
+    const tab = new Tab(origin, gate, data, secrets, page, await context.newCDPSession(page))
     await tab.#start(path)
     return tab
   }
@@ -98,7 +103,7 @@ export class Tab {
       this.#check()
       throw error instanceof TimeoutError
         ? new Error(`${path} didn't open within ${VISIT_TIMEOUT_MS / 1000} seconds.`)
-        : new Error(`${path} didn't open: ${firstLine(error)}`)
+        : new Error(`${path} didn't open: ${this.#firstLine(error)}`)
     }
     await this.#settle(QUIET_MS.visit)
     await this.#confirm()
@@ -152,7 +157,7 @@ export class Tab {
     const response = await this.#page
       .goto(this.#origin + path, { timeout: OPEN_TIMEOUT_MS })
       .catch((error) => {
-        throw new Error(`${path} didn't open: ${firstLine(error)}`)
+        throw new Error(`${path} didn't open: ${this.#firstLine(error)}`)
       })
     this.#check()
     const status = response?.status() ?? 0
@@ -258,7 +263,7 @@ export class Tab {
     this.#check()
     const { href, error, dataErrors } = await this.#answer(this.#page.evaluate(look))
     if (error !== null) {
-      throw new Error(`${this.#path} showed the error page: ${withoutQueries(error)}`)
+      throw new Error(`${this.#path} showed the error page: ${this.#clean(error)}`)
     }
     const failed = Object.entries(dataErrors)
     const excused = new Set<string>()
@@ -292,6 +297,21 @@ export class Tab {
     }
   }
 
+  /** Hides the values first: one with a '?' or '#' would lose its end, and then not be recognised. */
+  #clean(text: string): string {
+    return withoutQueries(hideEnvValues(text, this.#secrets))
+  }
+
+  /**
+   * Playwright adds its own call log below, and says where in the page the error came from. The
+   * queries go first, because one in quotes can go on after a new line.
+   */
+  #firstLine(error: unknown): string {
+    const text = this.#clean(String(error instanceof Error ? error.message : error))
+    const [line = ''] = text.split('\n')
+    return line.replace(/^(page|browser|browserContext)\.\w+: /, '')
+  }
+
   #failedData(status: number): Error {
     return new Error(`${this.#path} couldn't load its data (status ${status}).`)
   }
@@ -305,7 +325,7 @@ export class Tab {
       throw new Error(
         error instanceof TimeoutError
           ? `${this.#path} stopped answering for ${ANSWER_TIMEOUT_MS / 1000} seconds. One of its scripts probably never ends.`
-          : `${this.#path} can't be confirmed: ${firstLine(error)}`,
+          : `${this.#path} can't be confirmed: ${this.#firstLine(error)}`,
       )
     }
   }
@@ -331,14 +351,4 @@ async function within<T>(ms: number, work: Promise<T>): Promise<T> {
     work.catch(() => {})
     done.abort()
   }
-}
-
-/**
- * Playwright adds its own call log below, and says where in the page the error came from. The
- * queries go first, because one in quotes can go on after a new line.
- */
-function firstLine(error: unknown): string {
-  const text = withoutQueries(String(error instanceof Error ? error.message : error))
-  const [line = ''] = text.split('\n')
-  return line.replace(/^(page|browser|browserContext)\.\w+: /, '')
 }

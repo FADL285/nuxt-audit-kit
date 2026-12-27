@@ -2,6 +2,12 @@ import http from 'node:http'
 import net, { type AddressInfo } from 'node:net'
 import type { Duplex } from 'node:stream'
 
+/**
+ * How long one address of a host may take before the next one is tried. Node's own 250 ms is too short
+ * for a distant host: it then gives up on the only address that works. This also covers one lost packet.
+ */
+const ADDRESS_TIMEOUT_MS = 2000
+
 export interface Gate {
   /** The address to give Chromium as its proxy. */
   readonly url: string
@@ -39,7 +45,12 @@ export async function openGate(allowedHosts: readonly string[]): Promise<Gate> {
     if (!mayPass(host)) return void request.socket.destroy()
 
     const { 'proxy-connection': _, ...headers } = request.headers
-    const onward = http.request(url, { method: request.method, headers }, (answer) => {
+    const options = {
+      method: request.method,
+      headers,
+      autoSelectFamilyAttemptTimeout: ADDRESS_TIMEOUT_MS,
+    }
+    const onward = http.request(url, options, (answer) => {
       response.writeHead(answer.statusCode ?? 502, answer.rawHeaders)
       answer.on('error', () => response.destroy())
       answer.pipe(response)
@@ -61,7 +72,11 @@ export async function openGate(allowedHosts: readonly string[]): Promise<Gate> {
     socket.on('error', () => socket.destroy())
     if (!mayPass(host)) return void socket.end('HTTP/1.1 403 Forbidden\r\n\r\n')
 
-    const onward = net.connect(Number(url.port || 443), url.hostname.replace(/^\[|\]$/g, ''))
+    const onward = net.connect({
+      host: url.hostname.replace(/^\[|\]$/g, ''),
+      port: Number(url.port || 443),
+      autoSelectFamilyAttemptTimeout: ADDRESS_TIMEOUT_MS,
+    })
     let connected = false
     onward.on('connect', () => {
       connected = true

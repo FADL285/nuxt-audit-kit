@@ -10,6 +10,7 @@ import {
 import { GROWTH_LIMITS } from '../../growth/limits.js'
 import { ROUNDS } from '../../growth/settings.js'
 import { describeRefused, firstOf, missesLogin } from '../../pages/data-requests.js'
+import { secretNames } from '../../runner/hide-env-values.js'
 import { chromium } from '../../tools/chromium.js'
 import type { Check, CheckContext, Outcome } from '../check.js'
 import { type Gate, openGate } from './gate.js'
@@ -38,6 +39,7 @@ export const browserMemory: Check = {
     const { url } = await context.startTarget()
     const gate = await openGate(context.config.allowedHosts.browser)
     const data = new DataNotes()
+    const secrets = secretNames(context.config)
     let browser: Browser | undefined
     const close = async () => {
       try {
@@ -56,7 +58,7 @@ export const browserMemory: Check = {
         takeWalk(
           name,
           order[name],
-          () => Tab.open(browser as Browser, origin, order[name].home, gate, data),
+          () => Tab.open(browser as Browser, origin, order[name].home, gate, data, secrets),
           context,
         )
 
