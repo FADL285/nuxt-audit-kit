@@ -4,9 +4,13 @@ const { data } = await useFetch('/api/list')
 const items = ref<string[]>(data.value ?? [])
 const end = useTemplateRef<HTMLElement>('end')
 let observer: IntersectionObserver | undefined
+let isLoading = false
 
 async function loadMore() {
+  if (isLoading) return
+  isLoading = true
   items.value.push(...(await $fetch('/api/list', { query: { from: items.value.length } })))
+  isLoading = false
   await nextTick()
   // It only calls back when something changes, and the end may still be in view.
   if (!end.value) return

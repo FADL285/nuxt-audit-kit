@@ -6,7 +6,11 @@ export interface Operation {
 const IGNORED = /[\s,\uFEFF]+|#[^\n\r]*/y
 const TOKEN =
   /"""(?:\\"""|[\s\S])*?"""|"(?!"")(?:\\.|[^"\\\n\r])*"|\.\.\.|[!$&()[\]{}:=@|]|[_A-Za-z]\w*|-?\d[\w.+-]*/y
-const CLOSING: Record<string, string> = { '{': '}', '(': ')', '[': ']' }
+const CLOSING = new Map([
+  ['{', '}'],
+  ['(', ')'],
+  ['[', ']'],
+])
 const OPERATIONS = ['query', 'mutation', 'subscription']
 
 /**
@@ -58,7 +62,7 @@ function endOfGroup(tokens: readonly string[], start: number): number | undefine
   const open: string[] = []
   for (let at = start; at < tokens.length; at++) {
     const token = tokens[at] ?? ''
-    const closing = CLOSING[token]
+    const closing = CLOSING.get(token)
     if (closing) open.push(closing)
     else if (/^[)\]}]$/.test(token) && open.pop() !== token) return undefined
     if (open.length === 0) return at + 1

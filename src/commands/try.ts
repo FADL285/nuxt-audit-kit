@@ -28,7 +28,9 @@ export const tryCommand: Command = {
   async run(args) {
     const { configFile, path } = readArguments(args)
     const config = loadConfig(configFile)
-    if (config.skip.some((page) => pageKey(page) === pageKey(path))) {
+    // A query doesn't turn a page such as /logout into another one.
+    const ways = [path, path.replace(/\?.*/s, '')].map(pageKey)
+    if (config.skip.some((page) => ways.includes(pageKey(page)))) {
       throw new ConfigError(`${path} is in the skip list, so it must not be opened.`)
     }
     const tool = await chromium.find()

@@ -1,13 +1,10 @@
 /** The parts of the page's own types that are used here. The kit isn't compiled with all of them. */
 interface PageElement {
   tagName: string
-  id: string
   parentElement: PageElement | null
   children: ArrayLike<PageElement>
   form?: PageElement | null
   type?: string
-  href?: string
-  action?: unknown
   options?: ArrayLike<{ label: string }>
   getAttribute(name: string): string | null
   hasAttribute(name: string): boolean
@@ -19,6 +16,7 @@ interface PageElement {
 interface PageScope {
   document: {
     title: string
+    URL: string
     baseURI: string
     querySelectorAll(css: string): ArrayLike<PageElement>
   }
@@ -71,7 +69,9 @@ export function collectControls(): {
   const cssOf = (element: PageElement): string => {
     const steps: string[] = []
     for (let at: PageElement | null = element; at; at = at.parentElement) {
-      const byId = /^(?!v-)[\w-]+$/.test(at.id) ? `#${page.CSS.escape(at.id)}` : ''
+      // Not `at.id`: in a form, a field with that name takes its place.
+      const id = at.getAttribute('id') ?? ''
+      const byId = /^(?!v-)[\w-]+$/.test(id) ? `#${page.CSS.escape(id)}` : ''
       if (byId && all(byId).length === 1) {
         steps.unshift(byId)
         break
@@ -86,9 +86,11 @@ export function collectControls(): {
     }
     return steps.join(' > ')
   }
-  const withoutQuery = (address: string) => {
-    if (!/^https?:/i.test(address)) return address.replace(/:.*/s, ':')
-    const { origin, pathname } = new URL(address)
+  /** Reads what is written there, because a link in an SVG has no plain `href`. It may be invalid. */
+  const addressOf = (written: string) => {
+    if (!URL.canParse(written, document.baseURI)) return written.replace(/[?#].*/s, '')
+    const { origin, pathname, protocol } = new URL(written, document.baseURI)
+    if (!/^https?:$/.test(protocol)) return protocol
     return origin === new URL(document.baseURI).origin ? pathname : origin + pathname
   }
 
@@ -119,7 +121,7 @@ export function collectControls(): {
           : null,
       ...(expanded !== null && { isExpanded: expanded === 'true' }),
       ...(form !== -1 && { form }),
-      ...(tag === 'a' && element.href && { to: withoutQuery(element.href) }),
+      ...(tag === 'a' && { to: addressOf(element.getAttribute('href') ?? '') }),
       ...(tag === 'select' && {
         choices: Array.from(options ?? []).map(({ label }) => label),
       }),
@@ -133,7 +135,7 @@ export function collectControls(): {
       ...((form.hasAttribute('action') || form.hasAttribute('method')) && {
         sends: {
           method: (form.getAttribute('method') ?? 'get').toUpperCase(),
-          to: withoutQuery(new URL(form.getAttribute('action') ?? '', document.baseURI).href),
+          to: addressOf(form.getAttribute('action') || document.URL),
         },
       }),
     })),

@@ -58,6 +58,11 @@ const PAGES: Record<string, string> = {
     <button>Buy</button><button>Buy</button><button>Buy now</button>
     <button hidden>Hidden</button><button disabled>Off</button>
     <button id="more" aria-label="${'x'.repeat(150)}">x</button><iframe></iframe>`,
+  '/links': `<base href="/base/"><title>Links</title>
+    <svg><a href="/drawn?token=S"><text y="20">Drawn</text></a></svg>
+    <a href="http://[">Broken</a><a href="mailto:ada@shop.test">Mail</a><a href="near">Near</a>
+    <form action="http://["><input name="id" aria-label="One"></form>
+    <form method="post"><input aria-label="Two"></form>`,
   '/long': '<div style="height: 2500px">Long</div>',
   '/part': `<style>body { margin: 0 }</style>
     <div style="height: 100vh; overflow: auto"><div style="height: 2500px">Long</div></div>`,
@@ -149,6 +154,17 @@ describe('on made-up pages', () => {
     expect(stdout).toContain('1 embedded pages')
   })
 
+  test('a link that is broken or drawn does not hide the page', LIMIT, async ({ expect }) => {
+    const { status, stdout } = await tryPage('/links', { url })
+    expect(status, stdout).toBe(0)
+    expect(stdout).toMatch(/shows "Drawn".* to "\/drawn"|"Drawn" } {2}to "\/drawn"/)
+    expect(stdout).toContain('"Broken" }  to "http://["')
+    expect(stdout).toContain('"Mail" }  to "mailto:"')
+    expect(stdout).toContain('"Near" }  to "/base/near"')
+    expect(stdout).toContain('sends "GET" to "http://["')
+    expect(stdout).toContain('sends "POST" to "/links"')
+  })
+
   test.for([
     ['/quiet', 'It fits on one screen'],
     ['/long', 'Scrolled 3 screens, to the end.'],
@@ -174,6 +190,7 @@ describe('on made-up pages', () => {
     }
     const skipped = await tryPage('/quiet/', { url }, { skip: ['/quiet'] })
     expect(skipped.status).toBe(3)
+    expect((await tryPage('/quiet?preview=1', { url }, { skip: ['/quiet'] })).status).toBe(3)
     expect(skipped.stderr).toContain('/quiet/ is in the skip list')
   })
 })

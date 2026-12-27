@@ -28,7 +28,7 @@ const SCRIPTS: Record<string, string> = {
 type Server = Awaited<ReturnType<typeof startRecorder>>
 
 /** Remembers every request that isn't an ordinary read, and every WebSocket. */
-async function startRecorder(secure: boolean) {
+async function startRecorder(secure: boolean, policy?: string) {
   const arrived: string[] = []
   const answer = (request: http.IncomingMessage, response: http.ServerResponse) => {
     const { method, url = '' } = request
@@ -37,6 +37,7 @@ async function startRecorder(secure: boolean) {
     response.setHeader('access-control-allow-origin', '*')
     response.setHeader('access-control-allow-headers', '*')
     response.setHeader('content-type', script ? 'text/javascript' : 'text/html')
+    if (policy) response.setHeader('content-security-policy', policy)
     if (url === '/moved') response.writeHead(307, { location: '/write/moved' })
     response.end(script ?? '<!doctype html><title>Page</title><body>page')
   }
@@ -70,7 +71,10 @@ beforeAll(async () => {
   plain = await startRecorder(false)
   secure = await startRecorder(true)
   // The gate reports to the guard of the test that is running.
-  const gate = await openGate([], { stops: (request) => guard.stops(request) })
+  const gate = await openGate([], {
+    policy: new WriteGuard().policy,
+    stops: (request) => guard.stops(request),
+  })
   browser = await launch(gate, GUARDED_BROWSER)
   return async () => {
     await browser.close()
@@ -126,11 +130,6 @@ const WAYS: [name: string, script: string, blocked: string[]][] = [
   ['a form to a new tab', form('action="/write/a" target="_blank"'), ['POST /write/a']],
   ['a form to a frame', form('action="/write/a" target="inside"'), ['POST /write/a']],
   ['sendBeacon', "navigator.sendBeacon('/write/a', 'a')", ['POST /write/a']],
-  [
-    'a link with a ping',
-    `document.body.innerHTML = '<a href="/next" ping="/write/a">a</a>'; document.querySelector('a').click()`,
-    ['POST /write/a'],
-  ],
   ['a WebSocket', `new WebSocket(${SOCKET}); 0`, ['WebSocket /socket/a']],
   [
     'a WebSocket of a new frame',
@@ -148,8 +147,37 @@ const WAYS: [name: string, script: string, blocked: string[]][] = [
     ['POST /write/a'],
   ],
   [
+    'a link with a ping',
+    `document.body.innerHTML = '<a href="/next" ping="/write/a">a</a>'; document.querySelector('a').click()`,
+    ['POST /write/a'],
+  ],
+  [
+    'a link with a ping while leaving',
+    `document.body.innerHTML = '<a href="/other" ping="/write/a">a</a>'; ${leave("document.querySelector('a').click()")}`,
+    ['POST /write/a'],
+  ],
+  [
     'a beacon while leaving',
     leave("navigator.sendBeacon('/write/a?token=S', 'a')"),
+    ['POST /write/a'],
+  ],
+  [
+    "a beacon of the browser's own function while leaving",
+    leave("Navigator.prototype.sendBeacon.call(navigator, '/write/a', 'a')"),
+    ['POST /write/a'],
+  ],
+  [
+    'a beacon of an inner frame while leaving',
+    `const f = document.createElement('iframe'); f.src = '/frame'; document.body.append(f)
+     f.onload = () => { ${leave("f.contentWindow.navigator.sendBeacon('/write/a', 'a')")} }; 0`,
+    ['POST /write/a'],
+  ],
+  [
+    "a kept-alive request of another frame's making while leaving",
+    `const f = document.createElement('iframe'); document.body.append(f)
+     const Other = f.contentWindow.Request
+     const request = new Other(location.origin + '/write/a', { method: 'POST', body: 'a', keepalive: true })
+     ${leave('fetch(request).catch(() => {})')}`,
     ['POST /write/a'],
   ],
   [
@@ -236,6 +264,24 @@ describe.each([
     expect(arrived).toEqual([])
     expect(blocked).toEqual(['POST /graphql'])
   })
+})
+
+test('a WebSocket over TLS from a worker of an app on HTTP', async () => {
+  const address = `${secure.origin.replace('https', 'wss')}/socket/a?token=S`
+  secure.arrived.length = 0
+  const script = `new Worker(URL.createObjectURL(new Blob(["new WebSocket('${address}')"]))); 0`
+  const { blocked } = await attempt(script, plain)
+  expect(secure.arrived).toEqual([])
+  expect(blocked).toEqual([`WebSocket ${new URL(secure.origin).host}/socket/a`])
+})
+
+test("an app's own policy still counts, and reads over HTTPS go on", async () => {
+  const strict = await startRecorder(false, "connect-src 'self'")
+  const read = (url: string) => `fetch('${url}').then((r) => r.status, () => 'refused')`
+  expect((await attempt(read('/data'), strict)).answer).toBe(200)
+  expect((await attempt(read(`${secure.origin}/data`), strict)).answer).toBe('refused')
+  expect(await attempt(`${read(`${secure.origin}/data`)}`, plain)).toMatchObject({ blocked: [] })
+  strict.server.close()
 })
 
 test('a stopped form leaves the page where it was', async () => {

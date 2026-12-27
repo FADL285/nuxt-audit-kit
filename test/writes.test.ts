@@ -34,6 +34,7 @@ test.each([
   'query A { ...F } fragment F on Product @x { id ... on Book { pages } }',
   'fragment F on Product { id } query A { ...F }',
   '{ a(text: """a "quoted" \\""" } mutation { b } """) }',
+  '{ constructor: __typename toString }',
   '\uFEFFquery mutation { mutation }',
 ])('a plain query passes: %s', (query) => {
   expect(send({ query })).toBeUndefined()

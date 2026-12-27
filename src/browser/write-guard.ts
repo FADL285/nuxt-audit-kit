@@ -21,13 +21,16 @@ const REPORT_ADDRESS = 'http://nuxt-audit-kit.localhost/'
  * - Playwright's routing sees each page's requests, also inside HTTPS. It misses what a page sends
  *   while it is left, redirects, and a WebSocket in a worker.
  * - The gate sees all of those, but only in plain HTTP, as an app that the kit starts always uses.
+ *   It also gives that app's pages and workers a policy without WebSockets, for those over TLS.
  * - A script in each page stops what is sent over HTTPS while the page is left.
  *
- * What is still missed: a WebSocket that a worker opens over TLS, and a redirect of an
- * allowed request inside HTTPS.
+ * What is still missed: in an app that is itself on HTTPS, a WebSocket that a worker opens; and a
+ * redirect of an allowed request inside HTTPS.
  */
 export class WriteGuard implements GateWatch {
   readonly #blocked = new Map<string, { write: Write; count: number }>()
+
+  readonly policy = `connect-src http: https: data: blob:; report-uri ${REPORT_ADDRESS}`
 
   /** Each write once, with how often it was tried. */
   get blocked(): readonly { write: Write; count: number }[] {
@@ -86,10 +89,12 @@ export class WriteGuard implements GateWatch {
     this.#blocked.set(key, entry)
   }
 
-  /** Written by a script in the page, so anything can be in it. */
+  /** From the script in a page, or from the browser about the policy. Anything can be in it. */
   #noteReport(body: Buffer | null): void {
     try {
-      const { method, url } = JSON.parse(String(body))
+      const report = JSON.parse(String(body))
+      const socket = report['csp-report']?.['blocked-uri']
+      const { method, url } = socket ? { method: 'WebSocket', url: socket } : report
       this.#note({ method: String(method).slice(0, 20), address: withoutQuery(String(url)) })
     } catch {
       this.#note({ method: 'POST', address: 'an address that the page kept to itself' })

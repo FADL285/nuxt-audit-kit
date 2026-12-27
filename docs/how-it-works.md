@@ -93,8 +93,8 @@ The kit can't see these:
 
 - **A write by the app's own server.** If opening a page changes something on the server, `try` does that too. Put such a page in `skip`.
 - **A GET that changes data.** It looks like any other read.
-- **A WebSocket that a worker opens over TLS** (`wss:`), to a host in `allowedHosts.browser` or to an app that you started yourself on `https`. Over plain HTTP, which the kit uses for an app that it starts, it is blocked.
-- **A redirect over HTTPS.** When an allowed GraphQL query is redirected, the new address isn't checked. It gets the same query.
+- **A WebSocket that a worker opens**, in an app that you started yourself on `https`, or in an embedded page from an `https` address. In an app that the kit starts, it is blocked.
+- **A redirect over HTTPS.** When an allowed GraphQL query is redirected, the new address isn't checked. If that address has a query of its own, such as `?query=mutation…`, the server there may run it.
 
 ## What the kit can't catch
 

@@ -21,6 +21,8 @@ export interface Gate {
 
 /** Looks at what the gate can read: plain HTTP with its method and body, and plain WebSockets. */
 export interface GateWatch {
+  /** Added to every answer over plain HTTP. An app's own policy stays, and the browser follows both. */
+  readonly policy: string
   /** Returns true when the request must not go on. */
   stops(request: {
     method: string
@@ -89,7 +91,8 @@ export async function openGate(allowedHosts: readonly string[], watch?: GateWatc
       autoSelectFamilyAttemptTimeout: ADDRESS_TIMEOUT_MS,
     }
     const onward = http.request(url, options, (answer) => {
-      response.writeHead(answer.statusCode ?? 502, answer.rawHeaders)
+      const policy = watch ? ['Content-Security-Policy', watch.policy] : []
+      response.writeHead(answer.statusCode ?? 502, [...answer.rawHeaders, ...policy])
       answer.on('error', () => response.destroy())
       answer.pipe(response)
     })
