@@ -72,6 +72,8 @@ const PAGES: Record<string, string> = {
   '/dead': `<script>window.useNuxtApp = undefined</script><title>Dead</title>
     <button onclick="more.hidden = !more.hidden">More</button><p id="more" hidden>More text</p>
     <a href="/next">Next</a>`,
+  '/frame': `<button onclick="more.hidden = false">More</button><p id="more" hidden>More text</p>
+    <iframe src="/logout?framed"></iframe>`,
   '/away': 'Moved',
   '/long': '<div style="height: 2500px">Long</div><p>The end</p>',
   '/stuck': `<div style="height: 2500px">Long</div>
@@ -255,6 +257,20 @@ describe.concurrent('on made-up pages', () => {
     expect(stdout).toContain('fill { "label": "Name" } with "[API_KEY]"')
     expect(stdout).not.toContain('made-up-secret')
   })
+
+  test(
+    'a skipped page in a frame is stopped, and the page around it works',
+    LIMIT,
+    async ({ expect }) => {
+      const steps = [{ click: button('More') }, more]
+      const { status, stdout } = await replay(
+        target,
+        { page: '/frame', steps },
+        { skip: ['/logout'] },
+      )
+      expect(status, stdout).toBe(0)
+    },
+  )
 
   test('an app that never starts costs its wait once', LIMIT, async ({ expect }) => {
     const toggle = [{ click: button('More') }, more, { click: button('More') }]

@@ -133,7 +133,7 @@ export class GuardedTab {
       async (route, request) => {
         // Anything but a GET is for the write guard, which names it.
         if (!request.isNavigationRequest() || request.method() !== 'GET') return route.fallback()
-        this.#refused = new URL(request.url()).pathname
+        if (!isInFrame(request)) this.#refused = new URL(request.url()).pathname
         await route.abort('aborted').catch(() => {})
       },
     )
@@ -216,6 +216,16 @@ export interface OpenedPage {
   pathname: string
   /** False when the app's scripts didn't take over, so that its controls may do nothing. */
   isReady: boolean
+}
+
+/** An embedded page. The visitor doesn't leave the page around it. */
+function isInFrame(request: Request): boolean {
+  try {
+    return request.frame().parentFrame() !== null
+  } catch {
+    // A tab that is still opening has no frame yet.
+    return false
+  }
 }
 
 /** Playwright adds its own call log below the first line. */
