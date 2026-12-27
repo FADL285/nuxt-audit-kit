@@ -40,11 +40,14 @@ if (mode === 'needs another port') {
 }
 
 const secret = process.env.DB_URL
+const address = 'https://user:made-up-password@api.test/items?token=made-up name&more="made-up"'
 const lastWords = {
   'prints a long line': `Error: ${'x'.repeat(270)} cannot open ${secret}`,
   'prints a lot': `cannot open ${secret}${'x'.repeat(3990)}`,
   'prints even more': `cannot open ${secret}${'x'.repeat(4010)}`,
   'prints several lines': `Error: cannot open ${secret}`,
+  'prints an address': `Error: [GET] "${address}": 500 Server Error`,
+  'prints the end of an address': `[GET] "${address}${'x'.repeat(3980)}": 500 Server Error`,
 }
 if (lastWords[mode]) {
   console.error(lastWords[mode])

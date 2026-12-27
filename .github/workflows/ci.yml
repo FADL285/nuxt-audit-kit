@@ -16,7 +16,7 @@ jobs:
   test:
     name: Test (Node ${{ matrix.node }}, ${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -44,7 +44,6 @@ jobs:
           npm run build
           npx playwright install --with-deps chromium
           npm test
-      - run: npm test
       - name: Install the browser through doctor, then find it
         run: |
           answer() { sleep 5; echo y; sleep 5; }
@@ -53,6 +52,7 @@ jobs:
             *) answer | script -qec "node dist/cli.js doctor" /dev/null ;;
           esac
           node dist/cli.js doctor
+      - run: npm test
 
   secrets:
     name: Secret scan

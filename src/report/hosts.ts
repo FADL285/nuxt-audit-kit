@@ -13,6 +13,6 @@ export function hostsOf({ remoteHosts, details }: CheckSummary): RemoteHosts {
 /** What the lists can't show. */
 export function hostLimit({ remoteHosts }: CheckSummary): string {
   return remoteHosts === null
-    ? 'The kit didn\'t start this app, so the hosts its server reached are unknown, not "none". Nothing stopped it from reaching other machines.'
+    ? 'The hosts that the app\'s server reached are unknown, not "none". Either the app was already running, so the kit couldn\'t watch or stop its connections, or the record of them was lost during the run.'
     : "A helper process of the app isn't watched if it isn't Node, or if the app replaces its environment variables. Its connections are neither blocked nor listed."
 }

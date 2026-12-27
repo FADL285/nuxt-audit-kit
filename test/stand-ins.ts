@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url'
 import { onTestFinished } from 'vitest'
 import type { RunFile, SummaryFile } from '../src/results/files.js'
 
-const bin = fileURLToPath(new URL('fixtures/stand-ins.mjs', import.meta.url))
+const standIns = fileURLToPath(new URL('fixtures/stand-ins.mjs', import.meta.url))
 
 export const validConfig = {
   name: 'shop',
@@ -36,13 +36,13 @@ export function tempFolder(onFinished = onTestFinished): string {
 
 /** Runs the command in its own folder, which holds `config.json` and serves as the home folder. */
 export async function runCommand(options: {
+  /** The command line to run. By default the one with stand-in checks. */
+  bin?: string
   args?: string[]
   checks?: string
   config?: object | string
   env?: Record<string, string>
   folder?: string
-  /** The command itself. Left out, it has the stand-in checks. */
-  bin?: string
   /** Sent once the check prints `waiting`. */
   signal?: NodeJS.Signals
 }) {
@@ -51,7 +51,7 @@ export async function runCommand(options: {
   const text = typeof config === 'string' ? config : JSON.stringify(config)
   writeFileSync(join(folder, 'config.json'), text)
 
-  const child = spawn(process.execPath, [options.bin ?? bin, ...args], {
+  const child = spawn(process.execPath, [options.bin ?? standIns, ...args], {
     cwd: folder,
     env: { ...process.env, HOME: folder, STAND_INS: checks, ...options.env },
   })

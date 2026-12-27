@@ -156,7 +156,8 @@ test.for(['127.0.0.1', '::1'])('a port in use on %s is found', async (host, { sk
   } finally {
     await new Promise((resolve) => server.close(resolve))
   }
-  expect(await busyPorts([port])).toEqual([])
+  // Not the port from above: another test may have taken it by now. Nothing listens on port 1.
+  expect(await busyPorts([1])).toEqual([])
 })
 
 test('low or unknown memory is a warning', () => {

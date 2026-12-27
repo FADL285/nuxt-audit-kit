@@ -58,7 +58,7 @@ Done when every route is a page that opens without a login and answers with stat
 
 ## 4. Collect parameter values
 
-One part of each check, the fresh walk, never opens the same page twice, to find memory kept once per page. It has 29 rounds, so a route needs **at least 58 different values**, which allows 2 pages per round. About 100 is plenty. With fewer than 29, the route is left out of that walk and the check can't do better than `warn`.
+One part of each check, the fresh walk, never opens the same page twice, to find memory kept once per page. It has 29 rounds, so a route needs **at least 58 different values**, which allows 2 pages per round. About 100 is plenty. With fewer than 58, the route is left out of that walk and the check can't do better than `warn`.
 
 Take real values from the first source that has enough:
 
@@ -79,6 +79,8 @@ The kit opens only the addresses in `routes`. `skip` is a guard that keeps an ad
 - change something when opened, such as logout, unsubscribe or a payment callback
 - need a login, a cart or an earlier step
 - lead to another site
+
+The guard doesn't follow redirects: when a page in `routes` redirects to an address in `skip`, that address is still opened once, before the kit notices and stops. So put no such page in `routes`.
 
 Each entry is one exact address, without parameters or patterns. For a page type, leave the route out instead.
 
@@ -126,6 +128,18 @@ What happens to a host that isn't in the list tells you how much the answer matt
 | Another browser request, such as an image, a font or an analytics script | It is only listed in the report                      |
 
 So ask for every host that the pages need for data. The rest can stay blocked, but tell the developer about an analytics tool that sends its data with `fetch` or XHR: it causes a `warn` until its host is allowed.
+
+The app can also fail to get data from a host that it may reach. Both checks judge that by the cause:
+
+| A data request                              | Effect on the check                                                   |
+| ------------------------------------------- | --------------------------------------------------------------------- |
+| gets status 5xx, 408 or 429, or no answer   | The result is `invalid`                                               |
+| is refused with 401 or 403                  | The result can't be better than `warn`, and names the page and status |
+| is refused with another status, such as 404 | It is only mentioned in the reasons                                   |
+
+The kit reads what failed on the server from the data that Nuxt writes into the page as JSON. If `nuxt.config` sets `experimental.renderJsonPayloads` to `false`, it can't read that. Tell the developer to check that the backend works during a run.
+
+The kit doesn't log in, so tell the developer which pages in the config need an account or a token that may have run out.
 
 Write an allowed host as `api.example.com`, or `api.example.com:8443` for a port other than 443. Wildcards aren't accepted.
 

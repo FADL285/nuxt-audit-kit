@@ -2,7 +2,7 @@
 
 Measures a locally running production build of a Nuxt app and reports whether its memory keeps growing. It measures and explains; it never changes the app.
 
-**Status:** early work. It has been tested on the sample app in this repository only. `server-memory` works today, and `browser-memory` isn't in this version yet. The [spec](https://github.com/FADL285/nuxt-audit-kit/issues/1) describes the first version.
+**Status:** early work. It has been tested on the sample app in this repository only. The [spec](https://github.com/FADL285/nuxt-audit-kit/issues/1) describes the first version.
 
 ## Install
 
@@ -45,19 +45,33 @@ npm link
    nuxt-audit-kit validate nuxt-audit-kit.json
    ```
 
-5. Run every check. In this version that is `server-memory`:
+5. Run both checks, one after the other. With a small app this takes a few minutes:
 
    ```sh
    nuxt-audit-kit all nuxt-audit-kit.json
    ```
 
+   To run one of them, write its name instead of `all`.
+
 The config holds names of environment variables, never their values. Set the values in your terminal: the app gets only the variables that the config names, plus a few basics such as `PATH`.
 
 ## Checks
 
-`server-memory` asks whether the Node server keeps more memory the more pages it serves. It starts the built app with plain Node, so it needs no Docker and no load tool. It opens the pages in the config 4 at a time, forces garbage collection after every round, and reads the JavaScript heap and external memory. It does this once with the same pages in every round, and once with new pages in a new server process.
+Both checks open the same pages in every round, and then start clean and open new pages in every round. That finds memory kept per visit and memory kept once per page. The second part needs 58 different values for each page type. With fewer, the result is `warn` at best.
 
-It is `invalid` when a page doesn't answer with HTML and status 200, or when a data request on it failed. A data request refused with a status such as 404 is only mentioned.
+A data request that fails makes either check `invalid`. One that is refused with status 401 or 403 probably needs a login, so the result is `warn` at best. Other refusals, such as 404, are only mentioned. When the app sets `experimental.renderJsonPayloads` to `false`, neither check can read which data failed on the server, so make sure that its backend works.
+
+### `browser-memory`
+
+Asks whether a tab keeps more memory the longer a visitor moves around. It opens the app in Chromium, moves between the pages with the app's own router, forces garbage collection after every round, and reads the JavaScript heap, DOM nodes and event listeners.
+
+It is `invalid` when a page doesn't open, shows an error page or loads as a new document. When a page asks a host that isn't allowed for data, the result is `warn` at best. This check also works with the address of an app that is already running on this machine.
+
+### `server-memory`
+
+Asks whether the Node server keeps more memory the more pages it serves. It starts the built app with plain Node, so it needs no Docker and no load tool. It opens the pages in the config 4 at a time, forces garbage collection after every round, and reads the JavaScript heap and external memory.
+
+It is `invalid` when a page doesn't answer with HTML and status 200.
 
 ## Results
 

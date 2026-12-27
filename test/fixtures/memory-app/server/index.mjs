@@ -25,6 +25,7 @@ const withDataError = (status) =>
   ])
 
 let requests = 0
+const kept = []
 
 async function answer(request, response) {
   requests++
@@ -49,6 +50,10 @@ async function answer(request, response) {
       response.writeHead(200, { 'content-length': 5000 })
       return response.write('<html>', () => response.destroy())
     }
+  }
+  if (mode === 'leaks, then breaks') {
+    kept.push(Array.from({ length: 25_000 }, Math.random))
+    if (request.url === '/enough/0009') response.statusCode = 500
   }
   if (mode === 'restarts' && requests > 20) process.exit(4)
   if (mode === 'calls a backend') await fetch('http://backend.test:8443/').catch(() => {})

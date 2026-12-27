@@ -121,6 +121,18 @@ describe('starting the built app', () => {
     expect(shown).not.toMatch(/db:|made-up|password|p-name/)
   })
 
+  test('an address that the app prints as it ends is shown without its query', async () => {
+    const whole = await runApp({ mode: 'prints an address' })
+    expect(whole.check()?.reasons[0]).toContain(
+      'It said: Error: [GET] "https://api.test/items": 500 Server Error',
+    )
+    const cut = await runApp({ mode: 'prints the end of an address' })
+    expect(cut.check()?.reasons[0]).toContain('It said: …')
+    for (const { stdout, stderr, summary } of [whole, cut]) {
+      expect(stdout + stderr + JSON.stringify(summary())).not.toContain('made-up')
+    }
+  })
+
   describe('when another program takes the port first', () => {
     const starts = (folder: string) => Number(readFileSync(join(folder, 'starts'), 'utf8'))
 

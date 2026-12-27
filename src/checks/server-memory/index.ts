@@ -1,6 +1,7 @@
-import { judgeWalks } from '../../growth/judge.js'
+import { freshAfter, judgeWalks } from '../../growth/judge.js'
 import { GROWTH_LIMITS } from '../../growth/limits.js'
 import { ROUNDS } from '../../growth/settings.js'
+import { describeRefused, firstOf, missesLogin } from '../../pages/data-requests.js'
 import type { Check, CheckContext, Outcome } from '../check.js'
 import { BrokenWalk, type PageNotes, type StatusCounts, walk } from './walk.js'
 
@@ -39,11 +40,18 @@ async function measure(context: CheckContext): Promise<Outcome> {
   try {
     const repeat = await run('repeat')
     const fresh =
-      plan.fresh.length > 0 ? await run('fresh') : config.noFreshPages ? 'none' : 'not-measured'
+      plan.fresh.length > 0
+        ? await freshAfter(repeat, () => run('fresh'))
+        : config.noFreshPages
+          ? 'none'
+          : 'not-measured'
     const { result, reason } = judgeWalks(repeat, fresh)
     return {
-      // A page type that was left out may hide a leak, so the others can't give a `pass` alone.
-      result: result === 'pass' && plan.freshProblems.length > 0 ? 'warn' : result,
+      // What was left out may hide a leak, so the rest can't give a `pass` alone.
+      result:
+        result === 'pass' && (plan.freshProblems.length > 0 || missesLogin(notes.refusedData))
+          ? 'warn'
+          : result,
       reasons: [
         reason,
         ...plan.freshProblems,
@@ -58,23 +66,12 @@ async function measure(context: CheckContext): Promise<Outcome> {
   }
 }
 
-/** These don't change the result: some pages expect a refusal, and the rest can't be known. */
 function describeNotes({ refusedData, uncheckedPages }: PageNotes): string[] {
-  const sentences: string[] = []
-  const refused = Object.keys(refusedData)
-  if (refused[0] !== undefined) {
-    sentences.push(
-      `A data request was refused with status ${refusedData[refused[0]]} on ${firstOf(refused)}. If you didn't expect that, fix it and run again: the pages were measured without this data.`,
-    )
-  }
+  const sentences = describeRefused(refusedData)
   if (uncheckedPages.length > 0) {
     sentences.push(
       `Failed data requests couldn't be checked on ${firstOf(uncheckedPages)}, because the page has no Nuxt data in JSON. Make sure that the app's backend works.`,
     )
   }
   return sentences
-}
-
-function firstOf([first, ...others]: readonly string[]): string {
-  return others.length > 0 ? `${first} (and ${others.length} more)` : `${first}`
 }

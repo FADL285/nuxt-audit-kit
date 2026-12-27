@@ -92,7 +92,7 @@ function toPage(path: string): string {
 }
 
 /** The same page can be written with or without a slash at the end, or with encoded letters. */
-function pageKey(path: string): string {
+export function pageKey(path: string): string {
   const page = toPage(path)
   const [pathname = '', search] = page.split(/\?(.*)/s)
   const key = pathname.replace(/\/+$/, '') + (search ? `?${search}` : '')

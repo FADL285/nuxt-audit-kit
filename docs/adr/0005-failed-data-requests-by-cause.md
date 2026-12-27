@@ -15,4 +15,4 @@ This is about data requests. A page that itself answers with the wrong status or
 
 ## Consequences
 
-An app that catches a failure in its own server code and answers 200 looks healthy from outside, and the checks can't see it. A 404 for data the page does need is easy to miss, so the developer has to read the reasons. Requests the kit itself blocked follow ADR 0004.
+An app that catches a failure in its own server code and answers 200 looks healthy from outside, and the checks can't see it. A 404 for data the page does need is easy to miss, so the developer has to read the reasons. Requests the kit itself blocked follow ADR 0004. A blocked request also shows up as failed data on its page, so it can excuse such a failure there, but only one that came up in the browser and has no status of its own. The result is then `warn`, and a reason names the page, because something else may have failed too.
