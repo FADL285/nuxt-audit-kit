@@ -3,8 +3,8 @@ import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
+import { MEMORY_ROUNDS, measureMemory } from '../../dist/checks/memory-walks.js'
 import { exitWhenWritten } from '../../dist/exit.js'
-import { judgeWalk, judgeWalks } from '../../dist/growth/judge.js'
 import { GROWTH_LIMITS } from '../../dist/growth/limits.js'
 import { main } from '../../dist/main.js'
 
@@ -25,25 +25,6 @@ const reading = (round, values) => ({ walk: 'repeat', phase: 'measured', round, 
 
 const MIB = 1024 ** 2
 
-/** Records a walk with made-up readings and judges it, as a memory check does. */
-function walk(record, name, valuesAt) {
-  const readings = {}
-  const run = (from, to) => {
-    for (let round = from; round <= to; round++) {
-      const phase = round <= 5 ? 'warm-up' : round <= 17 ? 'measured' : 'confirmation'
-      const values = valuesAt(round)
-      record({ walk: name, phase, round, values })
-      for (const [metric, value] of Object.entries(values)) {
-        readings[metric] ??= []
-        readings[metric].push(value)
-      }
-    }
-    return judgeWalk(readings)
-  }
-  const first = run(1, 17)
-  return first.result === null ? run(18, 29) : first
-}
-
 /** Heap and DOM nodes that rise by a fixed amount per round, with a small wobble. */
 const rising = (heap, nodes) => (round) => ({
   jsHeap: (40 + 8 * Math.min(round / 5, 1) + heap * round + 0.04 * (round % 3)) * MIB,
@@ -52,37 +33,48 @@ const rising = (heap, nodes) => (round) => ({
 
 const noisyHeap = (round) => ({ jsHeap: (50 + (round % 2 ? 5 : -5)) * MIB })
 
-function memory(record, repeatAt, freshAt, details = {}) {
-  const repeat = walk(record, 'repeat', repeatAt)
-  const fresh = typeof freshAt === 'function' ? walk(record, 'fresh', freshAt) : freshAt
-  const { result, reason } = judgeWalks(repeat, fresh)
-  return { result, reasons: [reason], details: { walks: { repeat, fresh }, ...details } }
+/** A real memory check, with made-up readings instead of an app. */
+async function memory(context, repeatAt, freshAt, extra = {}) {
+  const at = { repeat: repeatAt, fresh: freshAt }
+  const rounds = Array.from({ length: MEMORY_ROUNDS }, () => [])
+  const { details, ...outcome } = await measureMemory(
+    { ...context, config: { noFreshPages: freshAt === 'none' } },
+    {
+      rounds: { repeat: rounds, fresh: typeof freshAt === 'function' ? rounds : [] },
+      async open(name) {
+        let round = 0
+        return { async visit() {}, read: async () => ({ values: at[name](++round) }), close() {} }
+      },
+      missedContent: () => false,
+    },
+  )
+  return { ...outcome, details: { ...details, ...extra } }
 }
 
 const measures = {
-  steady: async ({ record }) => memory(record, rising(0, 0), rising(0, 0)),
-  leak: async ({ record }) =>
-    memory(record, rising(0, 0), rising(0.6, 45), {
+  steady: async (context) => memory(context, rising(0, 0), rising(0, 0)),
+  leak: async (context) =>
+    memory(context, rising(0, 0), rising(0.6, 45), {
       blockedHosts: ['analytics.example.com:443'],
       remoteHosts: ['api.example.com:443'],
     }),
-  'leak beside a noisy walk': async ({ record }) => memory(record, noisyHeap, rising(0.6, 0)),
-  'noisy leak': async ({ record }) =>
-    memory(record, (round) => ({ jsHeap: (50 + 5 * round + (round % 2 ? 4 : -4)) * MIB }), 'none'),
-  'big jump': async ({ record }) =>
-    memory(record, (round) => ({ jsHeap: (round < 11 ? 50 : 90) * MIB }), 'none'),
-  'lost reading beside growing nodes': async ({ record }) =>
+  'leak beside a noisy walk': async (context) => memory(context, noisyHeap, rising(0.6, 0)),
+  'noisy leak': async (context) =>
+    memory(context, (round) => ({ jsHeap: (50 + 5 * round + (round % 2 ? 4 : -4)) * MIB }), 'none'),
+  'big jump': async (context) =>
+    memory(context, (round) => ({ jsHeap: (round < 11 ? 50 : 90) * MIB }), 'none'),
+  'lost reading beside growing nodes': async (context) =>
     memory(
-      record,
+      context,
       (round) => ({ ...rising(0, 45)(round), ...(round === 20 && { jsHeap: null }) }),
       'none',
     ),
-  'noisy walk with growing nodes': async ({ record }) =>
-    memory(record, (round) => ({ ...rising(0, 45)(round), ...noisyHeap(round) }), 'none'),
-  borderline: async ({ record }) => memory(record, rising(0.1, 0), 'not-measured'),
-  noisy: async ({ record }) => memory(record, noisyHeap, 'none'),
-  lost: async ({ record }) =>
-    memory(record, (round) => ({ jsHeap: round === 9 ? null : 50 * MIB }), 'none'),
+  'noisy walk with growing nodes': async (context) =>
+    memory(context, (round) => ({ ...rising(0, 45)(round), ...noisyHeap(round) }), 'none'),
+  borderline: async (context) => memory(context, rising(0.1, 0), 'not-measured'),
+  noisy: async (context) => memory(context, noisyHeap, 'none'),
+  lost: async (context) =>
+    memory(context, (round) => ({ jsHeap: round === 9 ? null : 50 * MIB }), 'none'),
   'blocked data request': async () => ({
     result: 'warn',
     reasons: ['A request for data from api.example.com:443 was blocked.'],
@@ -186,9 +178,11 @@ const measures = {
     console.log(`waiting ${JSON.stringify(await (await fetch(`${url}/pids`)).json())}`)
     await new Promise(() => {})
   },
-  async 'leaks before the app ends'({ record, startTarget, signal }) {
+  async 'leaks before the app ends'(context) {
+    const { startTarget, signal } = context
     const { pid } = await startTarget()
-    const outcome = memory(record, rising(0.6, 45), process.env.ONE_WALK ? 'none' : rising(0, 0))
+    const freshAt = process.env.ONE_WALK ? 'none' : rising(0, 0)
+    const outcome = await memory(context, rising(0.6, 45), freshAt)
     process.kill(pid)
     await untilStopped(signal)
     if (process.env.SLEEPS) {
@@ -197,21 +191,21 @@ const measures = {
     }
     return outcome
   },
-  async 'leaks as the app ends'({ record, startTarget }) {
-    const { pid } = await startTarget()
+  async 'leaks as the app ends'(context) {
+    const { pid } = await context.startTarget()
     process.kill(pid)
     await sleep(200)
-    return memory(record, rising(0.6, 45), rising(0, 0))
+    return memory(context, rising(0.6, 45), rising(0, 0))
   },
-  async 'leaks beside a blocked call'({ record, startTarget }) {
-    const { url } = await startTarget()
+  async 'leaks beside a blocked call'(context) {
+    const { url } = await context.startTarget()
     const call = `fetch('${url}/call?to=http://unlisted.test:8443/')`
     const repeatAt = (round) => {
       // Nothing else in this process can run before the reading is recorded.
       if (round === 29) spawnSync(process.execPath, ['-e', call])
       return rising(0.6, 45)(round)
     }
-    return memory(record, repeatAt, rising(0, 0))
+    return memory(context, repeatAt, rising(0, 0))
   },
   async plan({ plan }) {
     return { result: 'pass', reasons: [], details: { plan } }

@@ -92,13 +92,11 @@ Report: ~/nuxt-audit-kit-results/sample-app/2026-12-27T00-25-38Z/report.html
 
 **A tool on the machine.** Describe it in `src/tools`, as [`chromium.ts`](../src/tools/chromium.ts) does. Add it to `tools` in the check, so that a missing one gives `invalid` before anything starts, and to `src/tools/index.ts`, so that `doctor` looks for it.
 
-**Memory readings.** Use the rule that the other memory checks use, so that the same growth always gets the same result:
+**Memory readings.** Use `measureMemory` in [`src/checks/memory-walks.ts`](../src/checks/memory-walks.ts), as both memory checks do, so that the same growth always gets the same result. It makes the repeat walk and the fresh walk, saves every reading, runs the confirmation rounds when they are needed, and returns the outcome. The report then draws the charts. Your check only brings:
 
-1. Start from `ROUNDS` in `src/growth/settings.ts` for `workload.rounds`, and put `GROWTH_LIMITS` in `limits`.
-2. Take one reading at the end of each round, after garbage collection, and save it with `record`. Pass `null` for a value you couldn't read, never zero.
-3. Give the readings to `judgeWalk` after the measured rounds. If its result is `null`, run the confirmation rounds and call it again with all the readings.
-4. Combine both walks with `judgeWalks`, and return them as `details.walks`. The report then draws the charts.
-5. Return `warn` instead of `pass` when `plan.freshProblems` isn't empty.
+1. `MEMORY_ROUNDS` for `workload.rounds`, and `GROWTH_LIMITS` in `limits`.
+2. `open`, which makes a clean start for one walk. What it returns opens the pages of a round, takes one reading after garbage collection, and closes. Return `null` for a value you couldn't read, never zero.
+3. `missedContent`, which says if pages were measured without all their content. A `pass` is then a `warn`.
 
 `server-memory` is the shorter example of the two. A new metric also needs a floor and a noise ceiling in `METRICS`.
 
