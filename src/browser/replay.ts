@@ -1,6 +1,5 @@
 import type { Locator, Page } from 'playwright-core'
 import { MOST_SCREENS, type Scenario, type Step } from '../config/scenario.js'
-import { pageKey } from '../pages/plan.js'
 import { type Find, locate } from './find.js'
 import { type GuardedTab, messageOf } from './guarded-page.js'
 import { type Scrolled, scrollToEnd } from './scroll.js'
@@ -23,12 +22,11 @@ export interface StepResult {
 export async function replay(
   tab: GuardedTab,
   { steps }: Pick<Scenario, 'steps'>,
-  options: { skip: readonly string[]; onStep?: (result: StepResult, index: number) => void },
+  onStep?: (result: StepResult, index: number) => void,
 ): Promise<boolean> {
-  const skipped = new Set(options.skip.map(pageKey))
   for (const [index, step] of steps.entries()) {
     const tell = (result: Omit<StepResult, 'step'>, at = index) => {
-      options.onStep?.({ step: steps[at] ?? step, ...result }, at)
+      onStep?.({ step: steps[at] ?? step, ...result }, at)
       return result.problem === undefined
     }
     if ('expect' in step) {
@@ -44,10 +42,7 @@ export async function replay(
     let problem: string | undefined
     try {
       scrolled = await act(tab, step)
-      const { pathname, search } = await tab.afterStep()
-      if (skipped.has(pageKey(pathname)) || skipped.has(pageKey(pathname + search))) {
-        problem = `It leads to ${pathname}, which is in the skip list.`
-      }
+      await tab.afterStep()
     } catch (error) {
       problem = messageOf(error)
     }

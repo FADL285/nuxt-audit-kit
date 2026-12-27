@@ -1,9 +1,15 @@
 import { setTimeout as sleep } from 'node:timers/promises'
 import type { Browser, Page, Request } from 'playwright-core'
 import { type Gate, openGate } from '../checks/browser-memory/gate.js'
-import { connectToRouter, isNewDocument, look } from '../checks/browser-memory/in-page.js'
+import {
+  connectToRouter,
+  giveUpOnApp,
+  isNewDocument,
+  look,
+} from '../checks/browser-memory/in-page.js'
 import { launch } from '../checks/browser-memory/index.js'
 import type { Config } from '../config/load.js'
+import { isSkipped } from '../pages/plan.js'
 import { TargetStarter } from '../target/start.js'
 import { GUARDED_BROWSER, WriteGuard } from './write-guard.js'
 
@@ -65,7 +71,9 @@ export async function withGuardedPage<T>(
     const { origin } = new URL(url)
     const context = await guard.newContext(browser, origin)
     context.setDefaultTimeout(ACTION_TIMEOUT_MS)
-    value = await work(new GuardedTab(await context.newPage(), origin))
+    const tab = new GuardedTab(await context.newPage(), origin, config.skip)
+    await tab.refuseSkipped()
+    value = await work(tab)
   } catch (error) {
     problem = messageOf(error)
   } finally {
@@ -90,14 +98,18 @@ export async function withGuardedPage<T>(
 export class GuardedTab {
   readonly page: Page
   readonly #origin: string
+  readonly #skip: readonly string[]
+  /** The skipped page that something tried to open. */
+  #refused: string | undefined
   readonly #open = new Set<Request>()
   #lastRequestAt = 0
   #patienceMs = LONGEST_SETTLE_MS
   #isReady = false
 
-  constructor(page: Page, origin: string) {
+  constructor(page: Page, origin: string, skip: readonly string[]) {
     this.page = page
     this.#origin = origin
+    this.#skip = skip
     page.on('request', (request) => {
       if (ENDLESS.includes(request.resourceType())) return
       this.#open.add(request)
@@ -108,6 +120,23 @@ export class GuardedTab {
     }
     page.on('requestfinished', end)
     page.on('requestfailed', end)
+  }
+
+  /**
+   * Stops a link to a skipped page before anything is sent, also in a new tab. The app's own router
+   * and a redirect can still get there. `#address` notices those afterwards.
+   */
+  async refuseSkipped(): Promise<void> {
+    await this.page.context().route(
+      ({ origin, pathname, search }) =>
+        origin === this.#origin && isSkipped(this.#skip, pathname + search),
+      async (route, request) => {
+        // Anything but a GET is for the write guard, which names it.
+        if (!request.isNavigationRequest() || request.method() !== 'GET') return route.fallback()
+        this.#refused = new URL(request.url()).pathname
+        await route.abort('aborted').catch(() => {})
+      },
+    )
   }
 
   /** Opens a page of the app. Throws when it doesn't show what a visitor should see. */
@@ -127,21 +156,26 @@ export class GuardedTab {
   }
 
   /**
-   * Waits for what a step brought in, and returns the address that the visitor is at now. Throws when
-   * the step led out of the app or to its error page.
+   * Waits for what a step brought in. Throws when the step led out of the app, to its error page or
+   * to a skipped one.
    */
-  async afterStep(): Promise<URL> {
+  async afterStep(): Promise<void> {
     await this.settle()
     // Another document, such as after a plain link, has to start the app again.
     if (this.#isReady && (await this.page.evaluate(isNewDocument))) {
-      await this.#waitForApp()
+      if (!(await this.#waitForApp())) await this.page.evaluate(giveUpOnApp)
       await this.settle()
     }
-    return this.#address('It')
+    await this.#address('It')
   }
 
   async #address(what: string): Promise<URL> {
     const url = new URL(this.page.url())
+    const skipped = isSkipped(this.#skip, url.pathname + url.search) ? url.pathname : this.#refused
+    this.#refused = undefined
+    if (skipped !== undefined) {
+      throw new Error(`${what} leads to ${skipped}, which is in the skip list.`)
+    }
     if (url.protocol === 'chrome-error:')
       throw new Error(`${what} leads to a page that didn't open.`)
     if (url.origin !== this.#origin) {

@@ -7,7 +7,7 @@ import type { Write } from '../browser/writes.js'
 import { type Config, ConfigError, loadConfig } from '../config/load.js'
 import type { Scenario, Step } from '../config/scenario.js'
 import { markProcessesOfThisRun } from '../machine/leftovers.js'
-import { pageKey } from '../pages/plan.js'
+import { isSkipped, pageKey } from '../pages/plan.js'
 import { exitCodeFor } from '../results/result.js'
 import { cleanMessage, hideEnvValues, secretNames } from '../runner/hide-env-values.js'
 import { chromium } from '../tools/chromium.js'
@@ -36,9 +36,7 @@ export const tryCommand: Command = {
     const config = loadConfig(configFile)
     const scenario = what.startsWith('/') ? undefined : findScenario(config, what)
     const path = scenario?.page ?? what
-    // A query doesn't turn a page such as /logout into another one.
-    const ways = [path, path.replace(/\?.*/s, '')].map(pageKey)
-    if (config.skip.some((page) => ways.includes(pageKey(page)))) {
+    if (isSkipped(config.skip, path)) {
       throw new ConfigError(`${path} is in the skip list, so it must not be opened.`)
     }
     const tool = await chromium.find()
@@ -70,11 +68,9 @@ async function replayOnce(config: Config, scenario: Scenario): Promise<number> {
     const opened = await tab.open(scenario.page)
     console.log(`${printer.opened(scenario.page, opened).join('\n')}\n`)
     takeRequests()
-    worked = await replay(tab, scenario, {
-      skip: config.skip,
-      onStep: (result, index) =>
-        console.log(printer.step(index, result, takeRequests()).join('\n')),
-    })
+    worked = await replay(tab, scenario, (result, index) =>
+      console.log(printer.step(index, result, takeRequests()).join('\n')),
+    )
     const { pathname } = new URL(tab.page.url())
     return { ...opened, pathname, controls: await listControls(tab.page) }
   })

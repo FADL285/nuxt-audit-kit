@@ -102,7 +102,7 @@ The kit can't see these:
 
 - **A step gets 10 seconds.** An element has to be there, be the only match, be visible and be enabled by then.
 - **An `expect` is looked at twice.** Right before the step that it follows, it must not hold yet. Only then does it show that the step did something.
-- **It stops at the first problem.** That is also a step that leads to the app's error page, to another site or to a page in `skip`. The kit notices such a page only after it has opened.
+- **It stops at the first problem.** That is also a step that leads to the app's error page, to another site or to a page in `skip`. A plain link to a skipped page is stopped before it opens. A move inside the app or a redirect is only noticed afterwards.
 
 A blocked write doesn't stop a scenario by itself. It is named at the end, and an `expect` that needs its answer fails.
 

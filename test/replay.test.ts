@@ -54,7 +54,10 @@ const PAGES: Record<string, string> = {
     <button onclick="fetch('/write', { method: 'POST' }).catch(() => { more.hidden = false })">Buy</button>
     <button onclick="fetch('/data?token=S').then(() => { more.hidden = false })">Load</button>
     <button onclick="window.payload = { error: { statusCode: 500, message: 'Broken' } }">Break</button>
-    <a href="/next">Next</a> <a href="/logout">Sign out</a> <a href="http://else.test/">Else</a>
+    <a href="/next">Next</a> <a href="/logout">Sign out</a>
+    <a href="/logout?from=shop" target="_blank">Sign out there</a> <a href="/away">Away</a>
+    <button onclick="history.pushState({}, '', '/logout')">Router</button>
+    <a href="/dead">Dead</a> <a href="http://else.test/">Else</a>
     <select aria-label="Size"><option value="1">Small</option><option value="2"> Very
       large </option></select>
     <input aria-label="Name" onkeydown="if (event.key === 'Enter') more.hidden = false">
@@ -65,6 +68,11 @@ const PAGES: Record<string, string> = {
       setTimeout(() => { window.useNuxtApp = start
         document.querySelector('button').onclick = () => { gone.hidden = true } }, 1500)</script>`,
   '/logout': '<title>Bye</title>',
+  // Its app never starts.
+  '/dead': `<script>window.useNuxtApp = undefined</script><title>Dead</title>
+    <button onclick="more.hidden = !more.hidden">More</button><p id="more" hidden>More text</p>
+    <a href="/next">Next</a>`,
+  '/away': 'Moved',
   '/long': '<div style="height: 2500px">Long</div><p>The end</p>',
   '/stuck': `<div style="height: 2500px">Long</div>
     <script>addEventListener('scroll', () => scrollTo(0, 0))</script>`,
@@ -74,9 +82,14 @@ const PAGES: Record<string, string> = {
 
 let target: { url: string }
 const writes: string[] = []
+const opened: string[] = []
 beforeAll(async () => {
   const server = http.createServer((request, response) => {
     if (request.method !== 'GET') writes.push(`${request.method} ${request.url}`)
+    opened.push(request.url ?? '')
+    if (request.url === '/away') {
+      return void response.writeHead(302, { location: '/logout?moved' }).end()
+    }
     response.setHeader('content-type', 'text/html; charset=utf-8')
     response.end(`<!doctype html>${NUXT}<body>${PAGES[request.url ?? ''] ?? ''}`)
   })
@@ -177,12 +190,22 @@ describe.concurrent('on made-up pages', () => {
     ['CSS that is not valid', [{ click: { css: 'a[' } }, more], 1, 'while parsing css selector'],
     ['an unknown key', [{ press: 'Entre' }, more], 1, 'Unknown key'],
     ['the error page', [{ click: button('Break') }, more], 1, 'the error page: 500 Broken'],
-    [
-      'a skipped page',
-      [{ click: { role: 'link', name: 'Sign out' } }, more],
-      1,
-      'It leads to /logout, which is in the skip list.',
-    ],
+    ...(
+      [
+        ['link', 'Sign out'],
+        ['link', 'Sign out there'],
+        ['link', 'Away'],
+        ['button', 'Router'],
+      ] as const
+    ).map(
+      ([role, name]) =>
+        [
+          `a skipped page behind ${name}`,
+          [{ click: { role, name } }, more],
+          1,
+          'It leads to /logout, which is in the skip list.',
+        ] as const,
+    ),
     ['another site', [{ click: { role: 'link', name: 'Else' } }, more], 1, 'It leads to '],
   ] as const)('%s fails', LIMIT, async ([, steps, blamed, reason], { expect }) => {
     const { status, stdout, steps: done } = await replay(target, { steps }, { skip: ['/logout'] })
@@ -233,6 +256,24 @@ describe.concurrent('on made-up pages', () => {
     expect(stdout).not.toContain('made-up-secret')
   })
 
+  test('an app that never starts costs its wait once', LIMIT, async ({ expect }) => {
+    const toggle = [{ click: button('More') }, more, { click: button('More') }]
+    const steps = [
+      { click: { role: 'link', name: 'Dead' } },
+      ...toggle,
+      ...toggle,
+      { click: { role: 'link', name: 'Next' } },
+      // The next page is waited for again. Its button does nothing before that.
+      { click: button('Go') },
+      { expect: { css: '#gone' }, hidden: true },
+    ]
+    const start = Date.now()
+    const { status, stdout } = await replay(target, { steps })
+    expect(status, stdout).toBe(0)
+    // Waiting 10 seconds after each of the four clicks as well would take over 50.
+    expect(Date.now() - start).toBeLessThan(35_000)
+  })
+
   test('an unknown name and a skipped start page open nothing', LIMIT, async ({ expect }) => {
     const steps = [{ click: button('More') }, more]
     const other = await replay(target, { name: 'other', steps })
@@ -242,6 +283,11 @@ describe.concurrent('on made-up pages', () => {
     expect(skipped.status).toBe(3)
     expect(skipped.stderr).toContain('/shop is in the skip list')
   })
+})
+
+test('a link to a skipped page sends nothing', () => {
+  // The one that arrived is the redirect, which can't be stopped.
+  expect(opened.filter((path) => path.startsWith('/logout'))).toEqual(['/logout?moved'])
 })
 
 // CI builds the sample app first, and must never skip these.
