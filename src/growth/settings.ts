@@ -1,6 +1,6 @@
 /**
- * Starting values, not proven ones. They get tuned on the sample app and are frozen before the
- * kit measures a real app, so every number the growth rule depends on lives in this file.
+ * Proven on the sample app and frozen, as docs/proof.md shows. Every number the growth rule depends
+ * on lives in this file. After a change to one of them, that proof has to be measured again.
  */
 
 /** Rounds per walk, with one reading at the end of each. */
