@@ -17,7 +17,7 @@ import { orderVisits } from '../src/checks/browser-memory/order.js'
 import { DataNotes, Tab } from '../src/checks/browser-memory/tab.js'
 import { planPages } from '../src/pages/plan.js'
 import { withoutQueries } from '../src/pages/without-queries.js'
-import { runCommand, startBackend } from './stand-ins.js'
+import { runCommand, startBackend, walkOf } from './stand-ins.js'
 
 const SAMPLE_APP = fileURLToPath(new URL('../sample-app/.output', import.meta.url))
 const FAKE_NETWORK = fileURLToPath(new URL('fixtures/fake-network.cjs', import.meta.url))
@@ -235,9 +235,10 @@ describe.skipIf(!existsSync(SAMPLE_APP) && !process.env.CI)('on the sample app',
         const check = await audit({ mode })
         expect(check.reason).not.toBe('')
         expect(check, check.reason).toMatchObject({ result: expected, status })
-        const walks = check.details.walks
-        expect(walks?.repeat.result).toBe(mode === 'browser-leak' ? 'fail' : 'pass')
-        expect(walks?.fresh).toMatchObject({ result: expected })
+        expect(check.details.walks).toMatchObject([
+          { name: 'repeat', result: mode === 'browser-leak' ? 'fail' : 'pass' },
+          { name: 'fresh', result: expected },
+        ])
         const rounds = check.readings.filter(({ walk }) => walk === 'fresh')
         expect(rounds).toHaveLength(expected === 'fail' ? 29 : 17)
       },
@@ -246,10 +247,10 @@ describe.skipIf(!existsSync(SAMPLE_APP) && !process.env.CI)('on the sample app',
     test('too few new pages give warn at best', { timeout: 6 * MINUTES }, async ({ expect }) => {
       const check = await audit({ routes: [{ path: '/en' }, products(57)] })
       expect(check, check.reason).toMatchObject({ result: 'warn', status: 0 })
-      expect(check.details.walks).toMatchObject({
-        repeat: { result: 'pass' },
-        fresh: 'not-measured',
-      })
+      expect(check.details.walks).toMatchObject([
+        { name: 'repeat', result: 'pass' },
+        { name: 'fresh', skipped: 'not-measured' },
+      ])
       expect(check.reason).toContain('/en/products/[id] has 57 different pages and needs 58')
     })
 
@@ -259,10 +260,10 @@ describe.skipIf(!existsSync(SAMPLE_APP) && !process.env.CI)('on the sample app',
       const few = { path: '/[lang]/faq', params: { lang: ['en'] } }
       const check = await audit({ routes: [{ path: '/en' }, products(58), few] })
       expect(check, check.reason).toMatchObject({ result: 'warn', status: 0 })
-      expect(check.details.walks).toMatchObject({
-        repeat: { result: 'pass' },
-        fresh: { result: 'pass' },
-      })
+      expect(check.details.walks).toMatchObject([
+        { name: 'repeat', result: 'pass' },
+        { name: 'fresh', result: 'pass' },
+      ])
       expect(check.reason).toContain('/[lang]/faq has 1 different pages')
     })
   })
@@ -437,7 +438,7 @@ describe.skipIf(!existsSync(SAMPLE_APP) && !process.env.CI)('on the sample app',
       })
       const check = await audit({ ...short, url: front.url })
       expect(check, check.reason).toMatchObject({ result: 'warn', status: 0 })
-      expect(check.details.walks?.repeat.result).toBe('pass')
+      expect(walkOf(check.details, 'repeat')).toMatchObject({ result: 'pass' })
       expect(check.details.refusedData).toEqual({ '/en': 401 })
       expect(check.reason).toContain(
         'A data request was refused with status 401 on /en. It probably',
@@ -495,7 +496,7 @@ describe.skipIf(!existsSync(SAMPLE_APP) && !process.env.CI)('on the sample app',
         `socket.test:${port}`,
       ])
       expect(check.details.remoteHosts).toEqual([`backend.test:${port}`])
-      expect(check.details.walks?.repeat.result).toBe('pass')
+      expect(walkOf(check.details, 'repeat')).toMatchObject({ result: 'pass' })
       expect(check.reason).toContain(
         `Pages asked 169.254.1.1:80, elsewhere.test:${port}, plain.test:${port}, secure.test:443 for data`,
       )
@@ -558,10 +559,10 @@ describe.skipIf(!existsSync(SAMPLE_APP) && !process.env.CI)('on the sample app',
       })
       const check = await audit({ url: front.url, routes: [{ path: '/en' }, products(58)] })
       expect(check, check.reason).toMatchObject({ result: 'fail', status: 1 })
-      expect(check.details.walks).toMatchObject({
-        repeat: { result: 'fail' },
-        fresh: { result: 'invalid' },
-      })
+      expect(check.details.walks).toMatchObject([
+        { name: 'repeat', result: 'fail' },
+        { name: 'fresh', result: 'invalid' },
+      ])
       expect(check.reason).toContain("Fresh walk: /en/products/0009 couldn't load")
     })
 

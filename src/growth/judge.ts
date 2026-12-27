@@ -21,7 +21,21 @@ export interface WalkJudgement extends Judgement<Result | null> {
 }
 
 /** `not-measured`: too few fresh pages. `none`: the config says the app has no fresh pages. */
-export type FreshWalk = WalkJudgement | 'not-measured' | 'none'
+export type SkipReason = 'not-measured' | 'none'
+
+/** What came of one walk of a check. */
+export type NamedWalk = {
+  /** The same as `walk` in its readings. */
+  name: string
+  /** What people read. */
+  title: string
+} & (WalkJudgement | { skipped: SkipReason })
+
+export type JudgedWalk = Exclude<NamedWalk, { skipped: SkipReason }>
+
+export function isJudged(walk: NamedWalk): walk is JudgedWalk {
+  return !('skipped' in walk)
+}
 
 /**
  * Judges one walk. Call it after the measured rounds. If the result is `null`, run the
@@ -47,12 +61,12 @@ export function judgeWalk(readings: Readings): WalkJudgement {
   return { result, reason, metrics }
 }
 
-/** Combines the two walks of a memory check. */
-export function judgeWalks(repeat: WalkJudgement, fresh: FreshWalk): Judgement {
-  const walks = [finish('Repeat walk', repeat), finishFresh(fresh)]
+/** Combines the walks of a memory check. The worst one decides. */
+export function judgeWalks(walks: readonly NamedWalk[]): Judgement {
+  const finished = walks.map(finish)
   return {
-    result: worstResult(walks.map((walk) => walk.result)),
-    reason: walks.map((walk) => walk.reason).join(' '),
+    result: worstResult(finished.map((walk) => walk.result)),
+    reason: finished.map((walk) => walk.reason).join(' '),
   }
 }
 
@@ -134,26 +148,22 @@ function judgeShapes(
   return { result: 'warn', reason: 'it may be growing, but the readings are borderline.' }
 }
 
-function finish(name: string, walk: WalkJudgement): Judgement {
+function finish(walk: NamedWalk): Judgement {
+  const { title } = walk
+  if (!isJudged(walk)) {
+    return walk.skipped === 'none'
+      ? {
+          result: 'pass',
+          reason: `${title}: skipped, because the config says the app has no fresh pages.`,
+        }
+      : {
+          result: 'warn',
+          reason: `${title}: not measured, because there were too few fresh pages.`,
+        }
+  }
   return walk.result === null
-    ? { result: 'invalid', reason: `${name}: stopped before the confirmation rounds.` }
-    : { result: walk.result, reason: `${name}: ${walk.reason}` }
-}
-
-function finishFresh(fresh: FreshWalk): Judgement {
-  if (fresh === 'none') {
-    return {
-      result: 'pass',
-      reason: 'Fresh walk: skipped, because the config says the app has no fresh pages.',
-    }
-  }
-  if (fresh === 'not-measured') {
-    return {
-      result: 'warn',
-      reason: 'Fresh walk: not measured, because there were too few fresh pages.',
-    }
-  }
-  return finish('Fresh walk', fresh)
+    ? { result: 'invalid', reason: `${title}: stopped before the confirmation rounds.` }
+    : { result: walk.result, reason: `${title}: ${walk.reason}` }
 }
 
 function isReading(value: unknown): value is number {

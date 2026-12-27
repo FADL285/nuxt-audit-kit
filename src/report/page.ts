@@ -102,8 +102,12 @@ ${limits.length > 0 && html`<h3>What this check can't see</h3>${list(limits)}`}
 function walkSection({ title, about, readings, judgement, skipped }: ReportWalk): Html {
   const metrics = [...new Set(readings.flatMap(({ values }) => Object.keys(values)))]
   const windows = windowsOf(judgement)
-  return html`<h3>${title}</h3>
-<p class="soft">${about}</p>
+  return html`<h3>${title}${judgement?.result && html` ${badge(judgement.result)}`}</h3>
+${about && html`<p class="soft">${about}</p>`}
+${
+  // A walk that broke has no metrics, and a chart explains its own.
+  judgement && Object.keys(judgement.metrics).length === 0 && html`<p>${judgement.reason}</p>`
+}
 ${skipped && html`<p>${skipped}</p>`}
 ${
   metrics.length > 0 &&

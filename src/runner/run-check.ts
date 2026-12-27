@@ -1,6 +1,6 @@
 import type { Check, Outcome, Reading } from '../checks/check.js'
 import type { Config } from '../config/load.js'
-import { judgeWalks } from '../growth/judge.js'
+import { isJudged, judgeWalks } from '../growth/judge.js'
 import type { PagePlan } from '../pages/plan.js'
 import type { CheckSummary } from '../results/files.js'
 import { isResult } from '../results/result.js'
@@ -30,7 +30,8 @@ export async function runCheck(
     stopper.abort(reason)
   }
   let targetProblem: string | undefined
-  let endedInRepeatWalk = false
+  /** The walk in which an app ended, when Node heard of it only after the last reading there. */
+  let endedIn: string | undefined
   const onTargetProblem = (reason: string) => {
     targetProblem ??= reason
     stopper.abort(reason)
@@ -71,9 +72,9 @@ export async function runCheck(
           signal.throwIfAborted()
           const apps = targets.answeredApps()
           afterPendingEvents(() => {
-            // Once the fresh walk has a reading, the end counts for that walk.
-            if (readings.at(-1)?.walk !== 'repeat') return
-            endedInRepeatWalk ||= apps.some((app) => app.hasEnded())
+            // Once the next walk has a reading, the end counts for that walk.
+            if (readings.at(-1)?.walk !== walk) return
+            if (apps.some((app) => app.hasEnded())) endedIn ??= walk
           })
         },
       })
@@ -94,10 +95,11 @@ export async function runCheck(
 
   const abandoned = outcome === 'abandoned'
   let final = outcome === 'abandoned' || signal.aborted ? invalid(String(signal.reason)) : outcome
-  if (outcome !== 'abandoned' && targetProblem && !stopReason && !endedInRepeatWalk) {
-    final = keepEarlierLeak(outcome, targetProblem) ?? final
+  if (outcome !== 'abandoned' && targetProblem && !stopReason) {
+    final = keepEarlierLeak(outcome, targetProblem, endedIn) ?? final
   }
-  const { result, reasons, details } = readyToSave(final, secretNames(config))
+  const secrets = secretNames(config)
+  const { result, reasons, details } = readyToSave(final, secrets)
   return {
     abandoned,
     summary: {
@@ -106,7 +108,12 @@ export async function runCheck(
       reasons,
       startedAt: startedAt.toISOString(),
       durationMs: Math.round(performance.now() - start),
-      readings,
+      walks: hideEnvValues(check.walks?.(config) ?? [], secrets),
+      // Hidden here too, or a reading would no longer match its walk in the lists of walks.
+      readings: readings.map((reading) => ({
+        ...reading,
+        walk: hideEnvValues(reading.walk, secrets),
+      })),
       limits: check.limits,
       remoteHosts,
       details,
@@ -129,6 +136,7 @@ export function notRun(check: Check, config: Config, reason: string): CheckSumma
     ...invalid(reason),
     startedAt: new Date().toISOString(),
     durationMs: 0,
+    walks: hideEnvValues(check.walks?.(config) ?? [], secretNames(config)),
     readings: [],
     limits: check.limits,
     remoteHosts: 'url' in config.target ? null : { used: [], blocked: [] },
@@ -136,23 +144,38 @@ export function notRun(check: Check, config: Config, reason: string): CheckSumma
   }
 }
 
-/** A leak confirmed in the first walk stays found when the app breaks in the second one. */
-function keepEarlierLeak(outcome: Outcome | undefined, problem: string): Outcome | undefined {
-  const { repeat, fresh } = outcome?.details?.walks ?? {}
-  if (!Array.isArray(outcome?.reasons) || repeat?.result !== 'fail') return undefined
-  if (!fresh || typeof fresh === 'string') return undefined
+/**
+ * A leak stays found when the app breaks in a later walk. That is the last one that was made, unless
+ * `endedIn` names an earlier one: in any other, the next reading would have thrown.
+ */
+function keepEarlierLeak(
+  outcome: Outcome | undefined,
+  problem: string,
+  endedIn: string | undefined,
+): Outcome | undefined {
+  const walks = outcome?.details?.walks
+  if (!Array.isArray(outcome?.reasons) || !Array.isArray(walks)) return undefined
+  const judged = walks.filter(isJudged)
+  const broken = judged.find(({ name }) => name === endedIn) ?? judged.at(-1)
+  if (!broken) return undefined
+  const earlier = judged.slice(0, judged.indexOf(broken))
+  if (!earlier.some(({ result }) => result === 'fail')) return undefined
 
   const [first = '', ...others] = outcome.reasons
-  if (fresh.result === 'invalid') {
+  if (broken.result === 'invalid') {
     const isKnown = first.includes(problem)
     return isKnown ? outcome : { ...outcome, reasons: [first, ...others, problem] }
   }
   // The problem was noticed only when the walk had ended, so its judgement can't stay either.
-  const walks = { repeat, fresh: { result: 'invalid', reason: problem, metrics: {} } as const }
+  const corrected = walks.map((walk) =>
+    walk === broken
+      ? { ...broken, result: 'invalid' as const, reason: problem, metrics: {} }
+      : walk,
+  )
   return {
     result: 'fail',
-    reasons: [judgeWalks(walks.repeat, walks.fresh).reason, ...others],
-    details: { ...outcome.details, walks },
+    reasons: [judgeWalks(corrected).reason, ...others],
+    details: { ...outcome.details, walks: corrected },
   }
 }
 

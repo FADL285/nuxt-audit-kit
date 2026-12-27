@@ -1,5 +1,5 @@
 import type { Config } from '../config/load.js'
-import type { FreshWalk, WalkJudgement } from '../growth/judge.js'
+import type { NamedWalk } from '../growth/judge.js'
 import type { PagePlan, PlanSettings } from '../pages/plan.js'
 import type { Result } from '../results/result.js'
 import type { RunningTarget, StartOptions } from '../target/start.js'
@@ -23,8 +23,22 @@ export interface Check {
   /** Which list of `allowedHosts` in the config the app's server gets during this check. */
   readonly allowedHosts: keyof Config['allowedHosts']
   readonly workload: Workload
+  /**
+   * The walks it makes, in order. The report needs them also when the check doesn't finish. A walk
+   * that isn't listed is shown under its name.
+   */
+  walks?(config: Config): readonly WalkLabel[]
   /** Throwing, or rejecting, makes the check `invalid` with the error's message as the reason. */
   measure(context: CheckContext): Promise<Outcome>
+}
+
+/** How the report introduces a walk. */
+export interface WalkLabel {
+  /** Unique in its check. Its readings carry it. */
+  name: string
+  title: string
+  /** One sentence on what its rounds do. */
+  about: string
 }
 
 /** How much a check asks of the app. The runner plans the pages from it and tells the developer. */
@@ -61,8 +75,8 @@ export interface Outcome {
 
 /** The numbers behind the result. Must be JSON. The report shows the parts named here. */
 export interface CheckDetails {
-  /** From the growth rule, for a check that judges memory. */
-  walks?: { repeat: WalkJudgement; fresh: FreshWalk }
+  /** From the growth rule, for a check that judges memory. In the order they were made. */
+  walks?: NamedWalk[]
   /** Hosts the browser tried to reach and couldn't, as `host:port`. The runner adds the server's. */
   blockedHosts?: string[]
   /** Remote hosts the browser did reach, as `host:port`. The runner adds the server's. */
@@ -72,7 +86,8 @@ export interface CheckDetails {
 }
 
 interface ReadingPosition {
-  walk: 'repeat' | 'fresh'
+  /** The name of the walk. */
+  walk: string
   phase: 'warm-up' | 'measured' | 'confirmation'
   /** Counts from 1 across the whole walk. */
   round: number
