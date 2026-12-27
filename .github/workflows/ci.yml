@@ -14,13 +14,17 @@ concurrency:
 
 jobs:
   test:
-    name: Test (Node ${{ matrix.node }})
-    runs-on: ubuntu-latest
+    name: Test (Node ${{ matrix.node }}, ${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
         node: [22, 24]
+        os: [ubuntu-latest]
+        include:
+          - node: 24
+            os: macos-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -34,6 +38,14 @@ jobs:
       - run: npm run typecheck
       - run: npm run lint
       - run: npm test
+      - name: Install the browser through doctor, then find it
+        run: |
+          answer() { sleep 5; echo y; sleep 5; }
+          case $RUNNER_OS in
+            macOS) answer | script -q /dev/null node dist/cli.js doctor ;;
+            *) answer | script -qec "node dist/cli.js doctor" /dev/null ;;
+          esac
+          node dist/cli.js doctor
 
   secrets:
     name: Secret scan

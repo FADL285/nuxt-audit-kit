@@ -44,8 +44,12 @@ export async function runCheck(
   let outcome: Outcome | 'abandoned'
   let remoteHosts: RemoteHosts | null = null
   try {
-    const work = (async () =>
-      check.measure({
+    const work = (async () => {
+      const missing = await missingTools(check)
+      if (missing.length > 0) return { result: 'invalid', reasons: missing } satisfies Outcome
+      // A check only hears about a stop that comes after it started.
+      signal.throwIfAborted()
+      return check.measure({
         config,
         plan,
         signal,
@@ -53,7 +57,8 @@ export async function runCheck(
         record: ({ walk, phase, round, values }) => {
           readings.push({ walk, phase, round, values: markMissing(values) })
         },
-      }))()
+      })
+    })()
     outcome = await Promise.race([work, abandonedAfterGrace(signal)])
   } catch (error) {
     outcome = invalid(messageOf(error))
@@ -85,6 +90,15 @@ export async function runCheck(
       details,
     },
   }
+}
+
+async function missingTools(check: Check): Promise<string[]> {
+  const reasons: string[] = []
+  for (const tool of check.tools) {
+    const state = await tool.find()
+    if (!state.found) reasons.push(`${tool.name}: ${state.problem}. ${state.fix}`)
+  }
+  return reasons
 }
 
 export function notRun(check: Check, config: Config, reason: string): CheckSummary {

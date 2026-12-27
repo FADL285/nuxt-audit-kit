@@ -1,5 +1,13 @@
 import { spawn } from 'node:child_process'
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -18,9 +26,11 @@ export const validConfig = {
   results: 'results',
 }
 
-export function tempFolder(): string {
-  const folder = mkdtempSync(join(tmpdir(), 'nuxt-audit-kit-'))
-  onTestFinished(() => rmSync(folder, { recursive: true, force: true }))
+/** A test that runs beside others in its file has to pass its own `onTestFinished`. */
+export function tempFolder(onFinished = onTestFinished): string {
+  // On macOS the temporary folder is a link, and a process reports the real path.
+  const folder = realpathSync(mkdtempSync(join(tmpdir(), 'nuxt-audit-kit-')))
+  onFinished(() => rmSync(folder, { recursive: true, force: true }))
   return folder
 }
 
