@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net'
 import { setTimeout as sleep } from 'node:timers/promises'
 import type { Browser } from 'playwright-core'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
+import { WEBMCP_BROWSER } from '../src/browser/guarded-page.js'
 import { GUARDED_BROWSER, WriteGuard } from '../src/browser/write-guard.js'
 import { openGate } from '../src/checks/browser-memory/gate.js'
 import { launch } from '../src/checks/browser-memory/index.js'
@@ -66,7 +67,7 @@ beforeAll(async () => {
     policy: new WriteGuard([]).policy,
     stops: (request) => guard.stops(request),
   })
-  browser = await launch(gate, GUARDED_BROWSER)
+  browser = await launch(gate, [...GUARDED_BROWSER, WEBMCP_BROWSER])
   return async () => {
     await browser.close()
     gate.close()

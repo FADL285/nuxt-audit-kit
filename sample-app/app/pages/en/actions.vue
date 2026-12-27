@@ -1,6 +1,11 @@
 <script setup lang="ts">
 // Things for a visitor to do. Nothing here is linked from the other pages, so that their size and
 // what is measured on them stay the same.
+interface ModelContext {
+  registerTool(tool: object, options: { signal: AbortSignal }): Promise<void>
+}
+
+const topics = ['Order', 'Delivery', 'Something else']
 const isMenuOpen = ref(false)
 const isNoteOpen = ref(false)
 const isHintOpen = ref(false)
@@ -11,6 +16,37 @@ async function send() {
   const { id } = await $fetch('/api/messages', { method: 'POST', body: form })
   answer.value = `Message ${id} was sent.`
 }
+
+// The same things for an agent, through WebMCP. Most browsers don't have it.
+const offer = new AbortController()
+onMounted(() => {
+  const { modelContext } = document as Document & { modelContext?: ModelContext }
+  const topic = { type: 'string', enum: topics }
+  const tools = [
+    {
+      name: 'list_topics',
+      description: 'Lists what a message can be about.',
+      annotations: { readOnlyHint: true },
+      execute: () => ({ topics }),
+    },
+    {
+      name: 'send_message',
+      description: 'Sends a message to the shop.',
+      inputSchema: {
+        type: 'object',
+        properties: { message: { type: 'string' }, topic },
+        required: ['message'],
+      },
+      async execute(input: { message: string; topic?: string }) {
+        Object.assign(form, input)
+        await send()
+        return { answer: answer.value }
+      },
+    },
+  ]
+  for (const tool of tools) modelContext?.registerTool(tool, { signal: offer.signal })
+})
+onBeforeUnmount(() => offer.abort())
 </script>
 
 <template>
@@ -39,9 +75,7 @@ async function send() {
       <label>
         Topic
         <select v-model="form.topic" name="topic">
-          <option>Order</option>
-          <option>Delivery</option>
-          <option>Something else</option>
+          <option v-for="topic in topics" :key="topic">{{ topic }}</option>
         </select>
       </label>
       <label>Message <textarea v-model="form.message" name="message" /></label>

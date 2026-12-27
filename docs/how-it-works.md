@@ -89,6 +89,8 @@ This is a safety net with holes. **The kit can't watch or block these connection
 
 It covers `fetch`, XHR, forms, `sendBeacon`, link pings, popups, frames and workers, also while a page is being left. Service workers are turned off. So are shared workers, `fetchLater`, `WebSocketStream` and WebTransport, because their requests can't be seen. An app that needs one of them may behave differently. The browser's HTTP cache is off too.
 
+A tool that a page offers through WebMCP runs in the page like its other scripts, so the same rules hold for it. What the tool says about itself, such as that it only reads, changes nothing. A blocked tool can still answer that it worked, so read the list of blocked requests too. When a tool leads to the app's error page, to another site or to a page in `skip`, `try` says so and doesn't list that page.
+
 The kit can't see these:
 
 - **A write by the app's own server.** If opening a page changes something on the server, `try` does that too. Put such a page in `skip`.
@@ -98,11 +100,12 @@ The kit can't see these:
 
 ## How a scenario is replayed
 
-`try` does the steps of a scenario once, in the order of the config, without AI. After each step it waits until the page has made no request for half a second, for up to 5 seconds.
+`try` does the steps of a scenario once, in the order of the config, without AI. After each step it waits until the page has made no request for half a second, for up to 5 seconds. Only between two `expect` steps it doesn't, so that a message that shows for a moment is seen.
 
 - **Each wait gets 10 seconds.** An element first has to be visible and be the only match, then be enabled, and then be where the mouse can reach it. Each of these has its own 10 seconds, and so has the action itself. When something still seems to be in front of the element, the browser tries the click or hover anyway, and decides.
 - **An `expect` is looked at twice.** The kit first waits until the step before it can be done, and then the `expect` must not hold yet. Only then does it show that the step did something. Only text that a visitor can see counts.
 - **It stops at the first problem.** That is also a step that leads to an error page or status, to another site or to a page in `skip`. A plain link to a skipped page is stopped before it opens. A move inside the app or a redirect is only noticed afterwards.
+- **A late answer can lead away unnoticed.** When the answer to a step takes longer than those 5 seconds and then leads to a page in `skip`, a scenario that is already done has passed.
 
 A blocked write doesn't stop a scenario by itself. It is named at the end, and an `expect` that needs its answer fails.
 

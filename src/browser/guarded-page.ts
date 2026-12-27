@@ -26,6 +26,12 @@ const POLL_MS = 20
 const ENDLESS = ['eventsource', 'websocket', 'media', 'ping']
 const STOP_SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const
 
+/**
+ * Lets a page offer tools through WebMCP, which is a draft that Chromium keeps behind this flag. A
+ * tool runs in the page like any other script, so the write guard sees what it sends.
+ */
+export const WEBMCP_BROWSER = '--enable-features=WebMCP'
+
 /** What the guards saw, also when the work failed. */
 export interface Guarded<T> {
   /** Missing when `problem` says why. */
@@ -69,7 +75,7 @@ export async function withGuardedPage<T>(
   try {
     const { url } = await targets.start()
     gate = await openGate(config.allowedHosts.browser, guard)
-    browser = await launch(gate, GUARDED_BROWSER)
+    browser = await launch(gate, [...GUARDED_BROWSER, WEBMCP_BROWSER])
     signal.throwIfAborted()
     const { origin } = new URL(url)
     const context = await guard.newContext(browser, origin)

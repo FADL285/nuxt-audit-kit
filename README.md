@@ -117,6 +117,16 @@ nuxt-audit-kit try nuxt-audit-kit.json open-menu
 
 It prints each step, the requests that it caused, and the page after the last step or after the one that failed. The exit code is 0 when every step worked, and 2 when one failed or a write got out. [The config guide](docs/config-guide.md#8-write-scenarios-if-the-developer-wants-them) says how to write one. The checks don't measure scenarios yet.
 
+### Call a tool that the page offers
+
+Some pages offer tools to agents through [WebMCP](https://webmachinelearning.github.io/webmcp/). `try` lists them with their input when there are any. To call one:
+
+```sh
+nuxt-audit-kit try nuxt-audit-kit.json /en/contact --tool send_message --input '{ "message": "Hello" }'
+```
+
+It prints the tool's answer and then the page as the tool left it. What a tool writes is blocked too, whatever the tool says about itself. The exit code is 2 when the page has no such tool, or when the tool led out of the app, to its error page or to a page in `skip`. WebMCP is a draft, so a page that works in one version of Chromium may offer nothing in another.
+
 ## Read the result
 
 | Result    | Meaning                                                          | What to do                                                                     |
