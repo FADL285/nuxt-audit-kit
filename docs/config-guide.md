@@ -178,15 +178,15 @@ This prints every control with a way to find it. Copy that into a step as it is.
 ]
 ```
 
-| Step                                     | What it does                                                                                                                  |
-| ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `{ "click": <element> }`                 | Clicks. Use it for a checkbox too.                                                                                            |
-| `{ "fill": <element>, "value": "…" }`    | Replaces the text of a field.                                                                                                 |
-| `{ "select": <element>, "option": "…" }` | Chooses an option of a select box by the text that a visitor sees.                                                            |
-| `{ "press": "Escape" }`                  | Presses a key, or several, such as `Control+A`. Add `"on": <element>` to press it there.                                      |
-| `{ "hover": <element> }`                 | Moves the mouse there.                                                                                                        |
-| `{ "scroll": "end" }`                    | Scrolls to the end of the page, one screen at a time. For a list without an end, give a number of screens instead, such as 3. |
-| `{ "expect": <element> }`                | Waits until the element can be seen. Add `"text": "…"` for a part of its text, or `"hidden": true` to wait until it is gone.  |
+| Step                                     | What it does                                                                                                                                                                            |
+| ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `{ "click": <element> }`                 | Clicks. Use it for a checkbox too.                                                                                                                                                      |
+| `{ "fill": <element>, "value": "…" }`    | Replaces the text of a field.                                                                                                                                                           |
+| `{ "select": <element>, "option": "…" }` | Chooses an option of a select box by the text that a visitor sees.                                                                                                                      |
+| `{ "press": "Escape" }`                  | Presses a key, or several, such as `Control+A`. Add `"on": <element>` to press it there.                                                                                                |
+| `{ "hover": <element> }`                 | Moves the mouse there.                                                                                                                                                                  |
+| `{ "scroll": "end" }`                    | Scrolls to the end of the page, one screen at a time. For a list without an end, give a number of screens instead, such as 3.                                                           |
+| `{ "expect": <element> }`                | Waits until the element can be seen. Add `"text": "…"` for a part of its text, or `"hidden": true` to wait until it is gone. With both, it waits until no such element shows that text. |
 
 An `<element>` is one of these. The texts have to match whole, and for every step but `expect` it has to be the only match:
 

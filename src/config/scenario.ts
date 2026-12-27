@@ -80,7 +80,9 @@ const step = z
     hidden: z
       .boolean()
       .optional()
-      .describe('Set to true when `expect` means that the element can no longer be seen.'),
+      .describe(
+        'Set to true when `expect` means that the element can no longer be seen. With `text`: no longer with that text.',
+      ),
   })
   .meta(rules(STEPS, STEP_NEEDS))
   .superRefine((value, context) => checkRules(value, context, STEPS, STEP_NEEDS))

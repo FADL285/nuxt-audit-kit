@@ -69,17 +69,22 @@ async function replayOnce(config: Config, scenario: Scenario): Promise<number> {
   const printer = new Printer(config)
   let worked = false
   const seen = await withGuardedPage(config, async (tab): Promise<Sight> => {
-    const takeRequests = followRequests(tab.page)
+    const takeRequests = followRequests(tab.page, secretNames(config))
     const opened = await tab.open(scenario.page)
     console.log(`${printer.opened(scenario.page, opened).join('\n')}\n`)
     takeRequests()
     worked = await replay(tab, scenario, (result, index) =>
       console.log(printer.step(index, result, takeRequests()).join('\n')),
     )
-    const { pathname } = new URL(tab.page.url())
-    const controls = await listControls(tab.page)
-    // The last step can still lead away. A failed step has said so already.
-    if (worked) await tab.check('The last step')
+    const pathNow = () => new URL(tab.page.url()).pathname
+    let pathname: string
+    let controls: PageControls
+    // The last step can still lead away, and then the new page is the one to show. A failed step has
+    // said so already.
+    do {
+      pathname = pathNow()
+      controls = await listControls(tab.page)
+    } while (worked && ((await tab.check('The last step')) || pathNow() !== pathname))
     return { ...opened, pathname, controls }
   })
   console.log(printer.afterSteps(seen, worked).join('\n'))

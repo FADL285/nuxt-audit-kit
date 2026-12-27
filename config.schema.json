@@ -431,7 +431,7 @@
                   "minLength": 1
                 },
                 "hidden": {
-                  "description": "Set to true when `expect` means that the element can no longer be seen.",
+                  "description": "Set to true when `expect` means that the element can no longer be seen. With `text`: no longer with that text.",
                   "type": "boolean"
                 }
               },

@@ -12,13 +12,16 @@ export interface Sent {
   status?: number
 }
 
-/** Follows what the page asks for. Each call returns what is new since the call before it. */
-export function followRequests(page: Page): () => Sent[] {
+/**
+ * Follows what the page asks for. Each call returns what is new since the call before it. `secrets`
+ * are the names of the variables to hide, because a value with a query can't be found without it.
+ */
+export function followRequests(page: Page, secrets: readonly string[]): () => Sent[] {
   let sent = new Map<Request, Sent>()
   page.on('request', (request) => {
     if (LOOKS.includes(request.resourceType())) return
     // It can also hold a user name and a password.
-    const address = cleanAddress(request.url(), [])
+    const address = cleanAddress(request.url(), secrets)
     sent.set(request, { method: request.method(), address })
   })
   page.on('response', (response) => {

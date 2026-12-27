@@ -114,6 +114,12 @@ const PAGES: Record<string, string> = {
     <x-b onclick="more.hidden = false">Words</x-b>
     <button style="display: contents" onclick="more.hidden = false">Contents</button>
     <p id="more" hidden>More text</p>`,
+  '/wide': `<button style="position: fixed; left: 0; top: 0; width: 300vw">Wide</button>`,
+  // It moves on while its controls are listed.
+  '/moving': `<button onclick="more.hidden = false">More</button><p id="more" hidden>More text</p>
+    <script>Object.defineProperty(document, 'title', { get() {
+      if (!more.hidden) history.replaceState({}, '', '/moved')
+      return 'Moving' } })</script>`,
   // It never stays in one place for long, but Playwright can click it.
   '/creeping': `<button style="position: relative" onclick="more.hidden = false">Creep</button>
     <p id="more" hidden>More text</p><script>let left = 0
@@ -168,6 +174,7 @@ test('where the mouse reaches a button is seen without using it', LIMIT, async (
     for (const name of ['Element', 'Words', 'Contents']) {
       expect(await placeOf('/shapes', name), name).not.toBe('')
     }
+    expect(await placeOf('/wide', 'Wide')).not.toBe('')
     expect(await placeOf('/shop', 'Under')).toBe('')
   } finally {
     await browser.close()
@@ -229,6 +236,22 @@ describe.concurrent('on made-up pages', () => {
     ]
     const { status, stdout } = await replay(target, { steps })
     expect(status, stdout).toBe(0)
+  })
+
+  test('a page that moves on at the end is shown as it is then', LIMIT, async ({ expect }) => {
+    const steps = [{ click: button('More') }, more]
+    const { status, stdout } = await replay(target, { page: '/moving', steps })
+    expect(status, stdout).toBe(0)
+    expect(stdout).toContain('The visitor is now on "/moved".')
+  })
+
+  test('a secret address with a query is hidden whole', LIMIT, async ({ expect }) => {
+    const env = { PRIVATE_ENDPOINT: '/data?token=S' }
+    const steps = [{ click: button('Load') }, more]
+    const { status, stdout } = await replay(target, { steps }, { env: ['PRIVATE_ENDPOINT'] }, env)
+    expect(status, stdout).toBe(0)
+    expect(stdout).toContain('[PRIVATE_ENDPOINT]')
+    expect(stdout).not.toContain('/data')
   })
 
   test('a menu that opens under the mouse is the doing of a click', LIMIT, async ({ expect }) => {

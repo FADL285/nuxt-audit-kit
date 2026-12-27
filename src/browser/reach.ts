@@ -1,5 +1,5 @@
 /**
- * Says where the mouse would reach this element, or nothing when something else is in front of it. It
+ * Says where this element is if the mouse would reach it, or nothing when something else is in front of it. It
  * runs inside the page. Playwright sends it as text, so it can't use anything from outside its body.
  *
  * Playwright's own way to try a click moves the mouse, which already does things: a hint appears, or
@@ -29,8 +29,10 @@ export function reachablePlace(node: unknown, attempt: number): string {
     selectNodeContents(node: PageElement): void
     getClientRects(): Rects
   }
-  const { document } = globalThis as unknown as {
+  const { document, innerWidth, innerHeight } = globalThis as unknown as {
     document: Root & { createRange(): PageRange }
+    innerWidth: number
+    innerHeight: number
   }
   const element = node as PageElement
   // Any part of a button will do for something inside it.
@@ -46,8 +48,9 @@ export function reachablePlace(node: unknown, attempt: number): string {
     .flatMap((part) => Array.from(part.getClientRects()))
     .find(({ width, height }) => width > 0 && height > 0)
   if (!rect) return ''
-  const x = rect.x + rect.width / 2
-  const y = rect.y + rect.height / 2
+  // The middle of the part that is in the window. Outside of it, nothing is ever hit.
+  const x = (Math.max(rect.x, 0) + Math.min(rect.x + rect.width, innerWidth)) / 2
+  const y = (Math.max(rect.y, 0) + Math.min(rect.y + rect.height, innerHeight)) / 2
   let hit = document.elementFromPoint(x, y)
   for (let inner = hit; inner; ) {
     hit = inner
@@ -63,7 +66,7 @@ export function reachablePlace(node: unknown, attempt: number): string {
   const parentOf = (at: PageElement) =>
     at.assignedSlot ?? at.parentElement ?? at.getRootNode().host ?? null
   for (let at = hit; at; at = parentOf(at)) {
-    if (at === target) return `${x} ${y}`
+    if (at === target) return `${rect.x} ${rect.y}`
   }
   const block = ['center', 'end', 'start'][attempt % 3] ?? 'center'
   element.scrollIntoView({ block, inline: 'center', behavior: 'instant' })
