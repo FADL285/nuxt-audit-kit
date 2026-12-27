@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { judgeWalk, judgeWalks, type WalkJudgement } from '../src/growth/judge.js'
+import { judgeWalk, judgeWalks, type SkipReason, type WalkJudgement } from '../src/growth/judge.js'
 import { METRICS, type Metric, ROUNDS } from '../src/growth/settings.js'
 import type { Result } from '../src/results/result.js'
 
@@ -205,7 +205,14 @@ describe('several metrics', () => {
   })
 })
 
-describe('the two walks of a check', () => {
+type Came = WalkJudgement | { skipped: SkipReason }
+
+describe('the walks of a check', () => {
+  const judge = (repeat: Came, fresh: Came) =>
+    judgeWalks([
+      { name: 'repeat', title: 'Repeat walk', ...repeat },
+      { name: 'fresh', title: 'Fresh walk', ...fresh },
+    ])
   const walk = (result: Result | null): WalkJudgement => ({ result, reason: 'why.', metrics: {} })
 
   // Worst first: fail, invalid, warn, pass.
@@ -217,8 +224,8 @@ describe('the two walks of a check', () => {
     ['invalid', 'fail', 'fail'],
     ['fail', 'warn', 'fail'],
   ] as const)('repeat %s and fresh %s give %s', (repeat, fresh, result) => {
-    expect(judgeWalks(walk(repeat), walk(fresh)).result).toBe(result)
-    expect(judgeWalks(walk(fresh), walk(repeat)).result).toBe(result)
+    expect(judge(walk(repeat), walk(fresh)).result).toBe(result)
+    expect(judge(walk(fresh), walk(repeat)).result).toBe(result)
   })
 
   test.each([
@@ -227,7 +234,7 @@ describe('the two walks of a check', () => {
     ['invalid', 'invalid'],
     ['fail', 'fail'],
   ] as const)('repeat %s without enough fresh pages gives %s', (repeat, result) => {
-    const check = judgeWalks(walk(repeat), 'not-measured')
+    const check = judge(walk(repeat), { skipped: 'not-measured' })
     expect(check.result).toBe(result)
     expect(check.reason).toContain('Fresh walk: not measured')
   })
@@ -235,15 +242,25 @@ describe('the two walks of a check', () => {
   test.each(['pass', 'warn', 'invalid', 'fail'] as const)(
     'repeat %s stands when the app has no fresh pages',
     (repeat) => {
-      const check = judgeWalks(walk(repeat), 'none')
+      const check = judge(walk(repeat), { skipped: 'none' })
       expect(check.result).toBe(repeat)
       expect(check.reason).toContain('Fresh walk: skipped')
     },
   )
 
+  test('any walk can decide, and each one says why', () => {
+    const named = (title: string, result: Result) => ({ name: title, title, ...walk(result) })
+    const walks = [named('Menu', 'pass'), named('Filter', 'fail'), named('Scroll', 'invalid')]
+    expect(judgeWalks(walks)).toEqual({
+      result: 'fail',
+      reason: 'Menu: why. Filter: why. Scroll: why.',
+    })
+    expect(judgeWalks(walks.toSpliced(1, 1)).result).toBe('invalid')
+  })
+
   test('a walk stopped before its confirmation window is invalid', () => {
-    expect(judgeWalks(walk(null), walk('pass')).result).toBe('invalid')
-    expect(judgeWalks(walk('pass'), walk(null)).result).toBe('invalid')
+    expect(judge(walk(null), walk('pass')).result).toBe('invalid')
+    expect(judge(walk('pass'), walk(null)).result).toBe('invalid')
   })
 })
 

@@ -142,6 +142,88 @@ describe('what the page says', () => {
   })
 })
 
+describe('walks with names of their own', () => {
+  const three = (THREE_WALKS: string, extra = {}) =>
+    runCommand({ checks: 'three walks', env: { THREE_WALKS, ...extra } })
+  const titles = (report: string) =>
+    [...report.matchAll(/<h3>([^<]*?) ?<span class="badge (\w+)">/g)].map(([, ...found]) => found)
+
+  test('each one gets its result, charts and reasons, in order', async () => {
+    const result = await three('steady,leak,steady')
+    const report = result.report()
+    expect(result.status).toBe(1)
+    expect(titles(report)).toEqual([
+      ['Open the menu', 'pass'],
+      ['Open the filter', 'fail'],
+      ['Scroll to the end', 'pass'],
+    ])
+    expect(report).toContain('The &#60;filter&#62; opens and closes.')
+    expect(count(report, '<g class="band warm-up">')).toBe(6)
+    expect(count(report, '<g class="band confirmation">')).toBe(2)
+    const filter = report.slice(report.indexOf('<h3>Open the filter'), report.indexOf('<h3>Scroll'))
+    expect(count(filter, '<figure>')).toBe(2)
+    expect(count(filter, 'it grew, and kept growing in the confirmation rounds.')).toBe(2)
+    expect(report).toContain('DOM nodes grew.')
+    // These two are about pages, which this check doesn't compare.
+    expect(report).not.toMatch(/Only new pages made it grow|The same pages made it grow/)
+    expect(report).toContain('- Open the filter, JavaScript heap, confirmation: growth')
+  })
+
+  test('a leak stays a fail when a later walk breaks, and the report says where', async () => {
+    const result = await three('leak,breaks,steady')
+    expect(result.status).toBe(1)
+    const report = result.report()
+    expect(titles(report)).toEqual([
+      ['Open the menu', 'fail'],
+      ['Open the filter', 'invalid'],
+      ['Scroll to the end', 'invalid'],
+    ])
+    expect(report).toContain('<p>The button wasn&#39;t there.</p>')
+    expect(report).toContain('<p>Not measured, because a walk before it broke.</p>')
+  })
+
+  test('a check that breaks still shows its readings under the right title', async () => {
+    const result = await three('steady,breaks,leak')
+    expect(result.status).toBe(2)
+    const report = result.report()
+    expect(report).toMatch(/<h3>Open the menu<\/h3>.*<h3>Open the filter<\/h3>/s)
+    // The filter broke in its fourth round, so three readings of two metrics are drawn.
+    const filter = report.slice(report.indexOf('<h3>Open the filter'))
+    expect(count(filter, '<circle class="warm-up"')).toBe(6)
+    expect(report).not.toContain('<h3>Scroll')
+  })
+
+  test('without an introduction, the title comes from the judgement', async () => {
+    const report = (await three('steady,leak,steady', { NO_LABELS: 'yes' })).report()
+    expect(titles(report).map(([title]) => title)).toEqual([
+      'Open the menu',
+      'Open the filter',
+      'Scroll to the end',
+    ])
+  })
+
+  test('without an introduction or a judgement, the name is the title', async () => {
+    const report = (await three('steady,breaks,leak', { NO_LABELS: 'yes' })).report()
+    expect(report).toMatch(/<h3>menu<\/h3>.*<h3>filter<\/h3>/s)
+  })
+
+  test('a name that holds the value of a variable is hidden the same way everywhere', async () => {
+    const config = { ...validConfig, env: ['WORD'] }
+    const env = {
+      THREE_WALKS: 'steady,leak,steady',
+      WALK_NAME: 'made-up-value',
+      WORD: 'made-up-value',
+    }
+    const result = await runCommand({ checks: 'three walks', config, env })
+    const [check] = result.summary().checks
+    expect(JSON.stringify(check)).not.toContain('made-up-value')
+    expect(check?.walks[0]?.name).toBe('[WORD]')
+    expect(check?.details.walks?.[0]?.name).toBe('[WORD]')
+    expect(check?.readings[0]?.walk).toBe('[WORD]')
+    expect(titles(result.report())).toHaveLength(3)
+  })
+})
+
 describe('text for an agent', () => {
   test('has the result, the main numbers and the path to the JSON', async () => {
     const result = await runCommand({ checks: 'leak' })

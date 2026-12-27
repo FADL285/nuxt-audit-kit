@@ -1,10 +1,10 @@
-import type { CheckDetails, Reading } from '../checks/check.js'
+import type { CheckDetails, Reading, WalkLabel } from '../checks/check.js'
 import type { Config } from '../config/load.js'
 import type { RemoteHosts } from '../target/start.js'
 import type { Result } from './result.js'
 
 /** Raise it when a change to either file could break someone who reads it. */
-export const FORMAT_VERSION = 1
+export const FORMAT_VERSION = 2
 
 /** `run.json`: what was run, with which settings, and where. */
 export interface RunFile {
@@ -40,6 +40,8 @@ export interface CheckSummary {
   reasons: string[]
   startedAt: string
   durationMs: number
+  /** The walks the check makes, in order, also when it didn't finish them. */
+  walks: readonly WalkLabel[]
   readings: Reading[]
   /** What a `pass` can't promise. */
   limits: readonly string[]

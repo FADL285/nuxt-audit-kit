@@ -1,7 +1,13 @@
 import { GROWTH_LIMITS } from '../../growth/limits.js'
 import { describeRefused, firstOf, missesLogin } from '../../pages/data-requests.js'
 import type { Check, CheckContext, Outcome } from '../check.js'
-import { BrokenWalk, MEMORY_ROUNDS, measureMemory } from '../memory-walks.js'
+import {
+  BrokenWalk,
+  MEMORY_ROUNDS,
+  measureMemory,
+  pageWalkLabels,
+  planPageWalks,
+} from '../memory-walks.js'
 import { openWalk, type PageNotes, type StatusCounts } from './walk.js'
 
 const CONCURRENCY = 4
@@ -24,6 +30,7 @@ export const serverMemory: Check = {
     pagesPerType: 2,
     concurrency: CONCURRENCY,
   },
+  walks: pageWalkLabels,
   measure,
 }
 
@@ -39,7 +46,7 @@ async function measure(context: CheckContext): Promise<Outcome> {
       reasons,
       details: walks,
     } = await measureMemory(context, {
-      rounds: context.plan,
+      ...planPageWalks(context, context.plan),
       open: (name) => openWalk(context, CONCURRENCY, statuses[name], notes),
       missedContent: () => missesLogin(notes.refusedData),
     })

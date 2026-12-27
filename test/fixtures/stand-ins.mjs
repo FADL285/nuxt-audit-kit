@@ -3,7 +3,12 @@ import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { MEMORY_ROUNDS, measureMemory } from '../../dist/checks/memory-walks.js'
+import {
+  MEMORY_ROUNDS,
+  measureMemory,
+  pageWalkLabels,
+  planPageWalks,
+} from '../../dist/checks/memory-walks.js'
 import { exitWhenWritten } from '../../dist/exit.js'
 import { GROWTH_LIMITS } from '../../dist/growth/limits.js'
 import { main } from '../../dist/main.js'
@@ -37,22 +42,64 @@ const noisyHeap = (round) => ({ jsHeap: (50 + (round % 2 ? 5 : -5)) * MIB })
 async function memory(context, repeatAt, freshAt, extra = {}, beforeFresh = () => {}) {
   const at = { repeat: repeatAt, fresh: freshAt }
   const rounds = Array.from({ length: MEMORY_ROUNDS }, () => [])
-  const { details, ...outcome } = await measureMemory(
-    { ...context, config: { noFreshPages: freshAt === 'none' } },
+  const { details, ...outcome } = await measureMemory(context, {
+    ...planPageWalks(
+      { ...context, config: { noFreshPages: freshAt === 'none' } },
+      { repeat: rounds, fresh: typeof freshAt === 'function' ? rounds : [] },
+    ),
+    async open(name) {
+      if (name === 'fresh') await beforeFresh()
+      let round = 0
+      return { async visit() {}, read: async () => ({ values: at[name](++round) }), close() {} }
+    },
+    missedContent: () => false,
+  })
+  return { ...outcome, details: { ...details, ...extra } }
+}
+
+const THREE_WALKS = [
+  {
+    name: process.env.WALK_NAME ?? 'menu',
+    title: 'Open the menu',
+    about: 'The menu opens and closes.',
+  },
+  { name: 'filter', title: 'Open the filter', about: 'The <filter> opens and closes.' },
+  { name: 'scroll', title: 'Scroll to the end', about: 'The list scrolls to its end.' },
+]
+
+/** Walks with names of their own. `kinds` has one of the kinds below for each. */
+function threeWalks({ record }, kinds, beforeWalk = () => {}, onRound = () => {}) {
+  const values = {
+    steady: rising(0, 0),
+    leak: rising(0.6, 45),
+    breaks(round) {
+      if (round === 4) throw new Error("The button wasn't there.")
+      return rising(0, 0)(round)
+    },
+  }
+  const at = Object.fromEntries(
+    kinds.split(',').map((kind, i) => [THREE_WALKS[i].name, values[kind]]),
+  )
+  return measureMemory(
+    { record },
     {
-      rounds: { repeat: rounds, fresh: typeof freshAt === 'function' ? rounds : [] },
+      walks: THREE_WALKS.map(({ name, title }) => ({ name, title, rounds: [] })),
       async open(name) {
-        if (name === 'fresh') await beforeFresh()
+        await beforeWalk(name)
         let round = 0
-        return { async visit() {}, read: async () => ({ values: at[name](++round) }), close() {} }
+        const read = async () => {
+          onRound(name, ++round)
+          return { values: at[name](round) }
+        }
+        return { async visit() {}, read, close() {} }
       },
       missedContent: () => false,
     },
   )
-  return { ...outcome, details: { ...details, ...extra } }
 }
 
 const measures = {
+  'three walks': async (context) => threeWalks(context, process.env.THREE_WALKS),
   steady: async (context) => memory(context, rising(0, 0), rising(0, 0)),
   leak: async (context) =>
     memory(context, rising(0, 0), rising(0.6, 45), {
@@ -183,7 +230,9 @@ const measures = {
     const { startTarget, signal } = context
     const { pid } = await startTarget()
     const freshAt = process.env.ONE_WALK ? 'none' : rising(0, 0)
-    const outcome = await memory(context, rising(0.6, 45), freshAt)
+    const outcome = process.env.THREE_WALKS
+      ? await threeWalks(context, process.env.THREE_WALKS)
+      : await memory(context, rising(0.6, 45), freshAt)
     process.kill(pid)
     await untilStopped(signal)
     if (process.env.SLEEPS) {
@@ -199,13 +248,24 @@ const measures = {
     return memory(context, rising(0.6, 45), rising(0, 0))
   },
   async 'leaks as the app ends unheard'(context) {
-    const { pid } = await context.startTarget()
+    let pid
+    const start = async () => {
+      pid = (await context.startTarget()).pid
+    }
+    const endInLastRound = (round) => {
+      if (round !== 29) return
+      process.kill(pid, 'SIGKILL')
+      // Nothing else in this process can run before the reading is recorded.
+      spawnSync(process.execPath, ['-e', 'setTimeout(() => {}, 200)'])
+    }
+    if (process.env.THREE_WALKS) {
+      return threeWalks(context, process.env.THREE_WALKS, start, (name, round) => {
+        if (name === 'filter') endInLastRound(round)
+      })
+    }
+    await start()
     const repeatAt = (round) => {
-      if (round === 29) {
-        process.kill(pid, 'SIGKILL')
-        // Nothing else in this process can run before the reading is recorded.
-        spawnSync(process.execPath, ['-e', 'setTimeout(() => {}, 200)'])
-      }
+      endInLastRound(round)
       return rising(0.6, 45)(round)
     }
     return memory(context, repeatAt, rising(0, 0), {}, () => context.startTarget())
@@ -269,6 +329,8 @@ const checks = names.map((entry) => {
     needsBuiltOutput: process.env.NEEDS_OUTPUT === name,
     allowedHosts: process.env.HOST_LIST ?? 'browser',
     workload: { rounds: 3, pagesPerType: 2, concurrency: 4 },
+    walks: () =>
+      process.env.THREE_WALKS && !process.env.NO_LABELS ? THREE_WALKS : pageWalkLabels(),
     measure: measures[kind],
   }
 })

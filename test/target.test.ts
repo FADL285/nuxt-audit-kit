@@ -131,9 +131,25 @@ describe('starting the built app', () => {
     expect(result.check()?.result).toBe(expected)
     expect(result.check()?.reasons.join()).toContain('The app ended by itself')
     if (expected === 'fail') {
-      expect(result.check()?.details).toMatchObject({ walks: { fresh: { result: 'invalid' } } })
+      expect(result.check()?.details).toMatchObject({
+        walks: [{ result: 'fail' }, { result: 'invalid' }],
+      })
       expect(result.check()?.reasons[0]).not.toContain('no growth')
     }
+  })
+
+  test('a confirmed leak in the second of three walks, then the app ends', async () => {
+    const env = { THREE_WALKS: 'steady,leak,steady' }
+    const check = (await runApp({ checks: 'leaks before the app ends', env })).check()
+    expect(check?.result).toBe('fail')
+    expect(check?.details.walks).toMatchObject([
+      { name: 'menu', result: 'pass' },
+      { name: 'filter', result: 'fail' },
+      { name: 'scroll', result: 'invalid', reason: expect.stringContaining('ended by itself') },
+    ])
+    expect(check?.reasons[0]).toMatch(
+      /Open the filter: .*kept growing.* Scroll to the end: The app/,
+    )
   })
 
   test("a leak isn't kept when the app ended in its own walk", async () => {
@@ -149,6 +165,20 @@ describe('starting the built app', () => {
     expect(result.check()?.readings).toHaveLength(29)
     expect(result.check()?.result).toBe('invalid')
     expect(result.check()?.reasons[0]).toContain('The app ended by itself (signal SIGKILL)')
+  })
+
+  test.each([
+    ['steady,leak,steady', 'invalid'],
+    ['leak,leak,steady', 'fail'],
+  ])('%s, and the app ends unheard in the second walk: %s', async (THREE_WALKS, expected) => {
+    const env = { THREE_WALKS }
+    const check = (await runApp({ checks: 'leaks as the app ends unheard', env })).check()
+    expect(check?.result).toBe(expected)
+    expect(check?.reasons[0]).toContain('The app ended by itself (signal SIGKILL)')
+    if (expected === 'fail') {
+      const results = check?.details.walks?.map((walk) => 'result' in walk && walk.result)
+      expect(results).toEqual(['fail', 'invalid', 'invalid'])
+    }
   })
 
   test('an app that ends early is invalid, with what it said', async () => {

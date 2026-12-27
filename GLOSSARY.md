@@ -51,7 +51,7 @@ The first **Rounds** of a **Walk**, whose readings are thrown away because growt
 _Avoid_: Baseline
 
 **Walk**:
-A sequence of **Rounds** over one kind of pages. A memory **Check** makes two: a **Repeat walk** and a **Fresh walk**.
+A sequence of **Rounds** of one kind of work, with a name of its own. A **Check** can make any number of them. Both memory **Checks** make two: a **Repeat walk** and a **Fresh walk**.
 _Avoid_: Session, soak, crawl
 
 **Repeat walk**:

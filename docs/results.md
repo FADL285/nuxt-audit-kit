@@ -11,7 +11,7 @@ The report has one section for each check, in this order:
 1. **Why**: the reasons, most important first. Read all of them. A `pass` can also have some.
 2. **What to fix before running again**, or **To measure more next time**: about the measurement, not about the app.
 3. **What to look at first**: possible causes. These are leads, not proven causes.
-4. **A chart for each metric**, in the repeat walk and the fresh walk. Under it are the numbers behind the result, and every reading.
+4. **Each walk** with its own result, such as the repeat walk and the fresh walk, and a chart for each metric. Under it are the numbers behind the result, and every reading.
 5. **Blocked hosts**, and **Remote hosts used**, if there were any.
 6. **What this check can't see.**
 
@@ -110,3 +110,10 @@ node -p "JSON.parse(require('node:fs').readFileSync('<folder>/summary.json', 'ut
 ```
 
 In `summary.json`, memory is in bytes. A reading that is missing is `null`, never zero. `formatVersion` goes up when a change could break a script that reads the file.
+
+It is `2` now. In version 1, `details.walks` was an object with `repeat` and `fresh`. It is now a list, because a check can have any number of walks:
+
+- Each walk in it has a `name`, a `title`, and a `result` with its `reason` and `metrics`. A walk that was left out from the start has `skipped` instead, with `not-measured` or `none`. After a walk breaks, the ones after it are `invalid`, and their `reason` says that they weren't measured.
+- The list is missing when the check ended early, such as when a walk broke before any leak was confirmed. The check's `reasons` then say why.
+- Each check also has `walks`, which introduces all the walks it makes, even when it didn't finish them.
+- `walk` in a reading is the name of its walk. Both memory checks still use `repeat` and `fresh`.

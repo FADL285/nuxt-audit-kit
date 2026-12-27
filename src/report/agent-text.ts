@@ -19,7 +19,7 @@ export function agentText(folder: string, run: RunFile, summary: SummaryFile): s
       for (const { metric, phase, window } of windowsOf(judgement)) {
         const { label, format } = metricFormat(metric)
         lines.push(
-          `- ${title}, ${label}, ${phase}: growth ${format(window.growth)}, threshold ${format(window.threshold)}, noise ${format(window.noise)} (${window.shape})`,
+          `- ${oneLine(title)}, ${label}, ${phase}: growth ${format(window.growth)}, threshold ${format(window.threshold)}, noise ${format(window.noise)} (${window.shape})`,
         )
       }
     }

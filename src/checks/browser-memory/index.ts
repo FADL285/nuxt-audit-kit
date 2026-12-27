@@ -4,7 +4,7 @@ import { describeRefused, firstOf, missesLogin } from '../../pages/data-requests
 import { secretNames } from '../../runner/hide-env-values.js'
 import { chromium } from '../../tools/chromium.js'
 import type { Check, Outcome } from '../check.js'
-import { MEMORY_ROUNDS, measureMemory } from '../memory-walks.js'
+import { MEMORY_ROUNDS, measureMemory, pageWalkLabels, planPageWalks } from '../memory-walks.js'
 import { type Gate, openGate } from './gate.js'
 import { orderVisits } from './order.js'
 import { DataNotes, Tab } from './tab.js'
@@ -23,6 +23,7 @@ export const browserMemory: Check = {
   ],
   allowedHosts: 'browser',
   workload: { rounds: MEMORY_ROUNDS, pagesPerType: PAGES_PER_TYPE, concurrency: 1 },
+  walks: pageWalkLabels,
 
   async measure(context) {
     const order = orderVisits(context.plan, PAGES_PER_TYPE)
@@ -45,7 +46,7 @@ export const browserMemory: Check = {
       context.signal.throwIfAborted()
       const origin = new URL(url).origin
       const outcome = await measureMemory(context, {
-        rounds: { repeat: order.repeat.rounds, fresh: order.fresh.rounds },
+        ...planPageWalks(context, { repeat: order.repeat.rounds, fresh: order.fresh.rounds }),
         async open(name) {
           const { home } = order[name]
           const tab = await Tab.open(browser as Browser, origin, home, gate, data, secrets)
