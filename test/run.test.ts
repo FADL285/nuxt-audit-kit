@@ -179,11 +179,19 @@ test('an address alone loses its whole query, and its values are hidden first', 
   const clean = (address: string) => cleanAddress(address, ['LOGIN'])
   const shown = [
     clean('https://user:made up@a.test/x?token=made up#made up'),
+    clean('https://user:made@up made up@a.test/x'),
+    clean('//localhost:3000 made up@a.test/@x'),
     clean('/login?key=made-up&more=made up'),
     clean('/plain'),
   ]
   vi.unstubAllEnvs()
-  expect(shown).toEqual(['https://…a.test/x', '[LOGIN]', '/plain'])
+  expect(shown).toEqual([
+    'https://a.test/x',
+    'https://a.test/x',
+    '//a.test/@x',
+    '[LOGIN]',
+    '/plain',
+  ])
 })
 
 test("the kit's sentence about production stays readable", () => {

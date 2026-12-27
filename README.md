@@ -89,7 +89,7 @@ Now run the same command with `NUXT_PUBLIC_SAMPLE_MODE=clean`. The app keeps not
    nuxt-audit-kit validate nuxt-audit-kit.json
    ```
 
-4. Set the variables that the config names in this terminal. The kit doesn't read `.env` files. **The app gets only the variables you named**, plus a few basics such as `PATH`. Any other one is ignored without a warning, so the app may then run in another way than you expect.
+4. Set the variables that the config names in this terminal. The kit doesn't read `.env` files. **The app gets only the variables you named**, plus a few basics such as `PATH`. Any other one is ignored, so the app may then run in another way than you expect. The kit warns you only about those that start with `NUXT_`.
 
 5. Close other heavy programs, keep the machine awake, and run both checks:
 

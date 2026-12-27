@@ -107,11 +107,13 @@ export function cleanMessage(message: string, names: readonly string[]): string 
 }
 
 /**
- * For a text that is one address and nothing else. All of its query goes, also what follows a space,
- * which a message can't tell from its own words.
+ * For a text that is one address and nothing else. All of its query and its password go, also what
+ * follows a space, which a message can't tell from its own words.
  */
 export function cleanAddress(address: string, names: readonly string[]): string {
-  return withoutQueries(hideInMessage(address, names).replace(/[?#].*/s, ''))
+  const hidden = hideInMessage(address, names).replace(/[?#].*/s, '')
+  // Before the host, only a name and a password can end with an `@`.
+  return withoutQueries(hidden.replace(/^((?:[^/]*\/\/)?)[^/]*@/, '$1'))
 }
 
 /** Also trimmed, because a message may be. */

@@ -69,9 +69,11 @@ export async function runCheck(
           readings.push({ walk, phase, round, values: markMissing(values) })
           targets.checkNow()
           signal.throwIfAborted()
+          const apps = targets.answeredApps()
           afterPendingEvents(() => {
             // Once the fresh walk has a reading, the end counts for that walk.
-            if (readings.at(-1)?.walk === 'repeat') endedInRepeatWalk ||= targets.hasEndedApp()
+            if (readings.at(-1)?.walk !== 'repeat') return
+            endedInRepeatWalk ||= apps.some((app) => app.hasEnded())
           })
         },
       })

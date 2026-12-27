@@ -135,9 +135,9 @@ export class TargetStarter {
     }
   }
 
-  /** True when an app that already answered has ended, whoever ended it. */
-  hasEndedApp(): boolean {
-    return [...this.#answered].some((app) => app.hasEnded())
+  /** The apps that have answered until now, also those that have ended since. */
+  answeredApps(): AppProcess[] {
+    return [...this.#answered]
   }
 
   /**
