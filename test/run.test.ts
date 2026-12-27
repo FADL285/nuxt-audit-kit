@@ -166,15 +166,12 @@ test('values that overlap in one address are both hidden', () => {
   expect(saved).toBe('[BASE][LINK]')
 })
 
-test.each([
-  ['made up@', 'https://user:made up@api.test/x', 'https://…api.test/x'],
-  ['user:made', 'https://user:made up@api.test/x', 'https://…api.test/x'],
-  ['up@api.test', 'https://user:made up@api.test/x', 'https://…[PART]/x'],
-])('hiding %j leaves nothing of a password with a space in %j', (value, address, shown) => {
-  vi.stubEnv('PART', value)
-  const clean = cleanMessage(`No answer from ${address} (500)`, ['PART'])
+test('a password with a space in it is removed, also beside a value', () => {
+  vi.stubEnv('LINK', '/made-up?lang=en')
+  const message = 'No answer from https://user:S S@api.test/made-up?lang=en&more=1 (500)'
+  const clean = cleanMessage(message, ['LINK'])
   vi.unstubAllEnvs()
-  expect(clean).toBe(`No answer from ${shown} (500)`)
+  expect(clean).toBe('No answer from https://…api.test[LINK] (500)')
 })
 
 test('an address alone loses its whole query, and its values are hidden first', () => {

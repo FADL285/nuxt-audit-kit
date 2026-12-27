@@ -133,6 +133,10 @@ test.each([
   ["can't open https://user:S@a.test/x", "can't open https://a.test/x"],
   ["can't open https://user:S@S@a.test/x", "can't open https://a.test/x"],
   ["can't open https://user:S S@a.test/x", "can't open https://…a.test/x"],
+  [
+    '[GET] "https://a.test/x?token=S S&next=http://b.test:80" refused me@c.test',
+    '[GET] "https://a.test/x" refused me@c.test',
+  ],
   ["can't open https://user:S@a.test for b@c.test", "can't open https://a.test for b@c.test"],
   ['http://a.test:80 failed\nmail b@c.test', 'http://a.test:80 failed\nmail b@c.test'],
   ['https://a.test failed, mail b@c.test', 'https://a.test failed, mail b@c.test'],

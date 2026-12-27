@@ -1,5 +1,5 @@
 import type { Config } from '../config/load.js'
-import { PASSWORD, withoutPassword, withoutQueries } from '../pages/without-queries.js'
+import { withoutQueries } from '../pages/without-queries.js'
 
 /**
  * A short plain word or number, such as `true` or `3000`, is rarely a secret, and hiding it would
@@ -48,10 +48,10 @@ function uniqueNames(keys: readonly string[], hide: (key: string) => string): Ma
  * that what the app added is removed too.
  */
 export function hideInMessage(message: string, names: readonly string[]): string {
-  const passwords = [...message.matchAll(PASSWORD)].map(({ index, 0: found }) => ({
+  const passwords = [...message.matchAll(/(?<=\/\/)[^\s/?#]*@/g)].map(({ index, 0: found }) => ({
     start: index,
     end: index + found.length,
-    shown: withoutPassword(found),
+    shown: '',
   }))
   const ranges = [...passwords, ...findValues(message, secretValues(names))]
   return hideRanges(message, ranges, (shown, hidden) =>
@@ -111,7 +111,7 @@ export function cleanMessage(message: string, names: readonly string[]): string 
  * which a message can't tell from its own words.
  */
 export function cleanAddress(address: string, names: readonly string[]): string {
-  return hideInMessage(address, names).replace(/[?#].*/s, '')
+  return withoutQueries(hideInMessage(address, names).replace(/[?#].*/s, ''))
 }
 
 /** Also trimmed, because a message may be. */
