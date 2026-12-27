@@ -2,6 +2,7 @@ import { arch, cpus, platform, release, totalmem } from 'node:os'
 import { resolve } from 'node:path'
 import type { Check } from '../checks/check.js'
 import { type Config, ConfigError } from '../config/load.js'
+import { planPages } from '../pages/plan.js'
 import {
   type CheckSummary,
   FORMAT_VERSION,
@@ -11,6 +12,7 @@ import {
 import { createRunFolder, wouldBeTracked, writeJson } from '../results/folder.js'
 import { worstResult } from '../results/result.js'
 import { kitVersion } from '../version.js'
+import { announce, type PlannedCheck } from './announce.js'
 import { notRun, runCheck } from './run-check.js'
 
 const STOP_SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const
@@ -26,6 +28,7 @@ export interface RunRequest {
 export async function run(request: RunRequest): Promise<{ folder: string; summary: SummaryFile }> {
   const { command, checks, configFile, config } = request
   refuseAddressWhereOutputIsNeeded(checks, config)
+  const planned = checks.map((check) => ({ check, plan: planPages(config, check.workload) }))
 
   const interrupt = new AbortController()
   const onStopSignal = () => {
@@ -54,7 +57,8 @@ export async function run(request: RunRequest): Promise<{ folder: string; summar
       },
     } satisfies RunFile)
 
-    const results = await runInOrder(checks, config, interrupt.signal)
+    for (const entry of planned) announce(entry, config)
+    const results = await runInOrder(planned, config, interrupt.signal)
     const summary: SummaryFile = {
       formatVersion: FORMAT_VERSION,
       app: config.name,
@@ -68,16 +72,20 @@ export async function run(request: RunRequest): Promise<{ folder: string; summar
   }
 }
 
-async function runInOrder(checks: readonly Check[], config: Config, interrupted: AbortSignal) {
+async function runInOrder(
+  planned: readonly PlannedCheck[],
+  config: Config,
+  interrupted: AbortSignal,
+) {
   const results: CheckSummary[] = []
   let blocked: string | undefined
-  for (const check of checks) {
+  for (const { check, plan } of planned) {
     if (interrupted.aborted) blocked ??= 'Not run, because the run was stopped.'
     if (blocked) {
-      results.push(notRun(check, blocked))
+      results.push(notRun(check, config, blocked))
       continue
     }
-    const { summary, abandoned } = await runCheck(check, config, interrupted)
+    const { summary, abandoned } = await runCheck(check, plan, config, interrupted)
     results.push(summary)
     // It may still be working in the background, which would disturb the next measurement.
     if (abandoned) blocked = `Not run, because ${check.name} didn't stop when asked.`

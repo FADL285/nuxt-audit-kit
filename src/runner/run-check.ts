@@ -1,15 +1,18 @@
 import type { Check, Outcome, Reading } from '../checks/check.js'
 import type { Config } from '../config/load.js'
+import type { PagePlan } from '../pages/plan.js'
 import type { CheckSummary } from '../results/files.js'
 import { isResult } from '../results/result.js'
+import { type RemoteHosts, TargetStarter } from '../target/start.js'
 import { watchClock } from './clock.js'
-import { hideEnvValues } from './hide-env-values.js'
+import { hideEnvValues, secretNames } from './hide-env-values.js'
 
 const GRACE_MS = 5000
 
 /** Runs one check, and always comes back with a result. */
 export async function runCheck(
   check: Check,
+  plan: PagePlan,
   config: Config,
   interrupted: AbortSignal,
 ): Promise<{ summary: CheckSummary; abandoned: boolean }> {
@@ -31,12 +34,22 @@ export async function runCheck(
     stop(`The clock jumped ${seconds} seconds, so the machine probably slept during this check.`),
   )
 
+  const targets = new TargetStarter({
+    config,
+    list: check.allowedHosts,
+    signal,
+    onProblem: stop,
+  })
+
   let outcome: Outcome | 'abandoned'
+  let remoteHosts: RemoteHosts | null = null
   try {
     const work = (async () =>
       check.measure({
         config,
+        plan,
         signal,
+        startTarget: (options) => targets.start(options),
         record: ({ walk, phase, round, values }) => {
           readings.push({ walk, phase, round, values: markMissing(values) })
         },
@@ -45,6 +58,11 @@ export async function runCheck(
   } catch (error) {
     outcome = invalid(messageOf(error))
   } finally {
+    try {
+      remoteHosts = await targets.stopAll()
+    } catch (error) {
+      stop(messageOf(error))
+    }
     clock.stop()
     process.off('uncaughtException', onCrash)
     interrupted.removeEventListener('abort', onInterrupt)
@@ -52,7 +70,7 @@ export async function runCheck(
 
   const abandoned = outcome === 'abandoned'
   const final = outcome === 'abandoned' || signal.aborted ? invalid(String(signal.reason)) : outcome
-  const { result, reasons, details } = readyToSave(final, config.env)
+  const { result, reasons, details } = readyToSave(final, secretNames(config))
   return {
     abandoned,
     summary: {
@@ -62,18 +80,20 @@ export async function runCheck(
       startedAt: startedAt.toISOString(),
       durationMs: Math.round(performance.now() - start),
       readings,
+      remoteHosts,
       details,
     },
   }
 }
 
-export function notRun(check: Check, reason: string): CheckSummary {
+export function notRun(check: Check, config: Config, reason: string): CheckSummary {
   return {
     name: check.name,
     ...invalid(reason),
     startedAt: new Date().toISOString(),
     durationMs: 0,
     readings: [],
+    remoteHosts: 'url' in config.target ? null : { used: [], blocked: [] },
     details: {},
   }
 }

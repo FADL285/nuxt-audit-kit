@@ -1,5 +1,7 @@
 import { spawn } from 'node:child_process'
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -12,6 +14,7 @@ export const validConfig = {
   name: 'shop',
   target: { output: '.output' },
   routes: [{ path: '/en' }],
+  noFreshPages: true,
   results: 'results',
 }
 
@@ -63,5 +66,28 @@ export async function runCommand(options: {
       existsSync(join(folder, root, 'shop')) ? readdirSync(join(folder, root, 'shop')) : [],
     runFile: () => read('run.json') as RunFile,
     summary: () => read('summary.json') as SummaryFile,
+  }
+}
+
+/** A server on this machine that plays a remote backend. */
+export async function startBackend() {
+  const requests: string[] = []
+  const server = createServer((request, response) => {
+    requests.push(request.url ?? '')
+    const { port } = server.address() as AddressInfo
+    if (request.url === '/redirect') {
+      response.writeHead(302, { location: `http://elsewhere.test:${port}/` })
+    }
+    response.end('hello')
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const { port } = server.address() as AddressInfo
+  return {
+    port,
+    requests,
+    close: () => {
+      server.closeAllConnections()
+      server.close()
+    },
   }
 }
