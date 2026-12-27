@@ -3,8 +3,7 @@ import type { Browser, BrowserContext, CDPSession, Page, Request } from 'playwri
 import { isRefusal, noteRefusal, type RefusedData } from '../../pages/data-requests.js'
 import { readNuxtErrors } from '../../pages/nuxt-errors.js'
 import { pageKey } from '../../pages/plan.js'
-import { withoutQueries } from '../../pages/without-queries.js'
-import { hideEnvValues } from '../../runner/hide-env-values.js'
+import { cleanMessage } from '../../runner/hide-env-values.js'
 import type { Gate } from './gate.js'
 import { changePage, connectToRouter, look } from './in-page.js'
 
@@ -35,13 +34,18 @@ export class DataNotes {
 }
 
 /** One tab in a browser context of its own. Everything it does throws when it can't be trusted. */
-const withoutHash = (url: string) => url.replace(/#.*/s, '')
+const pageOf = (url: string) => {
+  const { origin, pathname, search } = new URL(url)
+  return origin + pageKey(pathname + search)
+}
 
 export class Tab {
   readonly #origin: string
   readonly #gate: Gate
   readonly #data: DataNotes
   readonly #secrets: readonly string[]
+  /** The address that first led to each page. */
+  readonly #firstPaths = new Map<string, string>()
   readonly #context: BrowserContext
   readonly #page: Page
   readonly #devtools: CDPSession
@@ -96,7 +100,7 @@ export class Tab {
   async visit(path: string): Promise<void> {
     this.#path = path
     this.#blockedHere = false
-    const before = withoutHash(this.#page.url())
+    const before = pageOf(this.#page.url())
     try {
       await within(VISIT_TIMEOUT_MS, this.#page.evaluate(changePage, path))
     } catch (error) {
@@ -108,11 +112,23 @@ export class Tab {
     await this.#settle(QUIET_MS.visit)
     await this.#confirm()
     // The order of the visits never asks for the same page twice in a row.
-    if (withoutHash(this.#page.url()) === before) {
+    if (pageOf(this.#page.url()) === before) {
       throw new Error(
         `${path} didn't open: the app stayed on the page that was already open. If two addresses in the config lead to that page, remove one of them.`,
       )
     }
+    this.#noteOpened()
+  }
+
+  /** A page that also opens under another address of the config would be counted as two. */
+  #noteOpened(): void {
+    const opened = pageOf(this.#page.url())
+    const first = this.#firstPaths.get(opened) ?? this.#path
+    this.#firstPaths.set(opened, first)
+    if (pageKey(first) === pageKey(this.#path)) return
+    throw new Error(
+      `${this.#path} leads to the same page as ${first}. Remove one of them from the config.`,
+    )
   }
 
   async read(): Promise<BrowserReading> {
@@ -121,8 +137,9 @@ export class Tab {
       await this.#settle(QUIET_MS.reading)
       const requestsBefore = this.#requests
       const reading = await this.#measure()
-      // Something may have gone wrong while waiting.
+      // Something may have gone wrong while waiting, or the app may have added a query only now.
       await this.#confirm()
+      this.#noteOpened()
       // A request that came in meanwhile leaves memory behind, so try again when it's done. A page
       // that asks for something all the time never gets quiet, so that is only tried a few times.
       if (this.#open.size === 0) {
@@ -184,6 +201,7 @@ export class Tab {
     this.#opened = true
     await this.#settle(QUIET_MS.visit)
     await this.#confirm()
+    this.#noteOpened()
   }
 
   #watch(): void {
@@ -263,7 +281,7 @@ export class Tab {
     this.#check()
     const { href, error, dataErrors } = await this.#answer(this.#page.evaluate(look))
     if (error !== null) {
-      throw new Error(`${this.#path} showed the error page: ${this.#clean(error)}`)
+      throw new Error(`${this.#path} showed the error page: ${cleanMessage(error, this.#secrets)}`)
     }
     const failed = Object.entries(dataErrors)
     const excused = new Set<string>()
@@ -287,19 +305,15 @@ export class Tab {
     if (origin !== this.#origin || pageKey(address) !== pageKey(this.#path)) {
       const isSamePath =
         origin === this.#origin && pageKey(pathname) === pageKey(this.#path.replace(/\?.*/, ''))
+      const shown = cleanMessage(href, this.#secrets).replace(/[?#].*/s, '')
       const instead =
-        (origin === this.#origin ? '' : origin) +
-        pathname +
-        (isSamePath ? ' with another query' : '')
+        (shown.startsWith(`${this.#origin}/`) || shown.startsWith(`${this.#origin}[`)
+          ? shown.slice(this.#origin.length)
+          : shown) + (isSamePath ? ' with another query' : '')
       throw new Error(
         `${this.#path} didn't open: the address is ${instead} instead. If it redirects, put the final address in the config.`,
       )
     }
-  }
-
-  /** Hides the values first: one with a '?' or '#' would lose its end, and then not be recognised. */
-  #clean(text: string): string {
-    return withoutQueries(hideEnvValues(text, this.#secrets))
   }
 
   /**
@@ -307,7 +321,7 @@ export class Tab {
    * queries go first, because one in quotes can go on after a new line.
    */
   #firstLine(error: unknown): string {
-    const text = this.#clean(String(error instanceof Error ? error.message : error))
+    const text = cleanMessage(String(error instanceof Error ? error.message : error), this.#secrets)
     const [line = ''] = text.split('\n')
     return line.replace(/^(page|browser|browserContext)\.\w+: /, '')
   }

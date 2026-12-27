@@ -64,6 +64,10 @@ if (mode === 'stubborn') {
   const code = 'process.on("SIGTERM", () => {}); setInterval(() => {}, 1000)'
   helper = spawn(process.execPath, ['-e', code], { stdio: 'inherit' })
 }
+if (mode === 'leaves a helper') {
+  const code = 'setTimeout(() => {}, 2000)'
+  spawn(process.execPath, ['-e', code], { detached: true, stdio: 'inherit' }).unref()
+}
 if (mode === 'calls-on-start') {
   await fetch('http://unlisted.test:8443/')
 }

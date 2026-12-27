@@ -62,20 +62,21 @@ Memory grew in the measured rounds, and kept growing in the confirmation rounds.
 
 The measurement can't be trusted. It doesn't mean that the app is bad, and it isn't a soft `pass`. Fix the cause and run again.
 
-| Reason                                                          | What to do                                                                                                                        |
-| --------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| "Set these environment variables first"                         | Set them in the terminal that runs the kit. It doesn't read `.env` files.                                                         |
-| "… is not a built Nuxt app for Node"                            | Build the app, and check `target.output`. The build must use Nitro's `node_server` preset, which is the default on most machines. |
-| "Chromium for Playwright: it isn't installed"                   | Run `nuxt-audit-kit doctor`.                                                                                                      |
-| "The app ended by itself"                                       | Start the built app without the kit, with the same variables, and read its error.                                                 |
-| "The app's server tried to connect to …"                        | [Allow the host](config-guide.md#7-ask-before-allowing-a-remote-host) if this check may use it, or use a local backend.           |
-| "… redirected to …", or "the address is … instead"              | Put the final address in `routes`.                                                                                                |
-| "… answered with status 404 or 500", or "showed the error page" | Open the page yourself. Fix it, or remove the page or the parameter value from `routes`.                                          |
-| "… couldn't load …", with status 5xx, 408 or 429, or no answer  | Fix the backend, or use one that can take the requests. `server-memory` opens 4 pages at a time.                                  |
-| "… loaded a new document"                                       | The page forces a full reload, so a tab can't keep memory across it. Leave it out of `routes`.                                    |
-| "The routes give only one page to visit"                        | Add a second page. `browser-memory` has to move between pages.                                                                    |
-| "The readings were too noisy to judge"                          | Close other programs. If the chart shows the same step again, look at what the app loads there.                                   |
-| "The clock jumped"                                              | Keep the machine awake, and plug a laptop in.                                                                                     |
+| Reason                                                                                 | What to do                                                                                                                        |
+| -------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| "Set these environment variables first"                                                | Set them in the terminal that runs the kit. It doesn't read `.env` files.                                                         |
+| "… is not a built Nuxt app for Node"                                                   | Build the app, and check `target.output`. The build must use Nitro's `node_server` preset, which is the default on most machines. |
+| "Chromium for Playwright: it isn't installed"                                          | Run `nuxt-audit-kit doctor`.                                                                                                      |
+| "The app ended by itself"                                                              | Start the built app without the kit, with the same variables, and read its error.                                                 |
+| "The app's server tried to connect to …"                                               | [Allow the host](config-guide.md#7-ask-before-allowing-a-remote-host) if this check may use it, or use a local backend.           |
+| "… redirected to …", or "the address is … instead"                                     | Put the final address in `routes`.                                                                                                |
+| "… leads to the same page as …", or "the app stayed on the page that was already open" | Two addresses in `routes` open one page, for example because the app adds a default sort order to one of them. Remove one.        |
+| "… answered with status 404 or 500", or "showed the error page"                        | Open the page yourself. Fix it, or remove the page or the parameter value from `routes`.                                          |
+| "… couldn't load …", with status 5xx, 408 or 429, or no answer                         | Fix the backend, or use one that can take the requests. `server-memory` opens 4 pages at a time.                                  |
+| "… loaded a new document"                                                              | The page forces a full reload, so a tab can't keep memory across it. Leave it out of `routes`.                                    |
+| "The routes give only one page to visit"                                               | Add a second page. `browser-memory` has to move between pages.                                                                    |
+| "The readings were too noisy to judge"                                                 | Close other programs. If the chart shows the same step again, look at what the app loads there.                                   |
+| "The clock jumped"                                                                     | Keep the machine awake, and plug a laptop in.                                                                                     |
 
 ## Exit codes
 

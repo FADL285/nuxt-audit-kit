@@ -66,6 +66,13 @@ describe('a run that is broken is invalid', { concurrent: true, timeout: 30_000 
     expect(summary.details.refusedData ?? {}).toEqual({})
   })
 
+  test('a redirect to a secret address shows only its name', async (context) => {
+    const { config, env } = inMode('redirects', { env: ['APP_MODE', 'LOGIN'] })
+    const secret = { LOGIN: '/login?token=made-up' }
+    const { summary } = await check(context, { config, env: { ...env, ...secret } })
+    expect(summary.reasons[0]).toContain('/odd redirected to [LOGIN] (status 302).')
+  })
+
   test('a host allowed only for the browser check is blocked', async (context) => {
     const { status, summary } = await check(
       context,
@@ -261,7 +268,7 @@ test('requests reuse a fixed number of connections and are read to the end', asy
   onTestFinished(() => void server.close())
 
   const { port } = server.address() as AddressInfo
-  const requests = new PageRequests(`http://127.0.0.1:${port}`, 4)
+  const requests = new PageRequests(`http://127.0.0.1:${port}`, 4, [])
   onTestFinished(() => requests.close())
   const pages = Array.from({ length: 10 }, (_, i) => `/${i}`)
   for (let round = 0; round < 3; round++) {

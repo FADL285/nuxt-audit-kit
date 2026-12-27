@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { withoutQueries } from '../pages/without-queries.js'
-import { hideEnvValues } from '../runner/hide-env-values.js'
+import { hideInMessage } from '../runner/hide-env-values.js'
 import type { Connection, GuardOptions, LogEntry } from './connection.js'
 
 const GUARD = fileURLToPath(new URL('guard.cjs', import.meta.url))
@@ -201,7 +201,7 @@ function collectOutput(child: ChildProcess, secrets: readonly string[]): () => s
       text = text.slice(-limit)
     })
     return () => {
-      const hidden = hideEnvValues(text, secrets)
+      const hidden = hideInMessage(text, secrets)
       // The cut may have gone through a value, or left an address's query without its start. What
       // is left of a value is shorter than the longest one, and a query ends with its line.
       return isCut ? hidden.slice(longest).replace(/^.*/, '…') : hidden

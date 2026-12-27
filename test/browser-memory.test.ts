@@ -346,18 +346,18 @@ describe.skipIf(!existsSync(SAMPLE_APP) && !process.env.CI)('on the sample app',
       expect(check.reason).toMatch(/^\/ didn't open: the address is \/en instead/)
     })
 
-    test.for(['', '#top'])(
-      'two addresses of one page are invalid, also with "%s" added',
+    test.for(['/en?sort=1', '/en?sort=1#top', '/en/?sort=1#top'])(
+      'two addresses of one page are invalid, when it shows as %s',
       {
         timeout: MINUTES,
       },
-      async (hash, { expect }) => {
+      async (shown, { expect }) => {
         // Opens the page without its query on the address that has it, as a default sort order does.
         const script = `const timer = setInterval(() => {
         const router = window.useNuxtApp?.()?.$router
         if (!router) return
         clearInterval(timer)
-        router.beforeEach((to) => to.path === '/en' && !to.query.sort ? '/en?sort=1${hash}' : true)
+        router.beforeEach((to) => to.path === '/en' && !to.query.sort ? '${shown}' : true)
       }, 5)`
         const front = await startFront(app.url, { script })
         const routes = [{ path: '/en' }, { path: '/en?sort=1' }]
@@ -664,7 +664,40 @@ describe.skipIf(!existsSync(SAMPLE_APP) && !process.env.CI)('on the sample app',
       const check = await audit({ ...short, url: front.url, routes })
       expect(check.result, check.reason).toBe('invalid')
       expect(check.reason).toContain("didn't open: the address is /en/login instead.")
+
+      const config = { ...short.config, env: ['LOGIN'] }
+      const env = { LOGIN: '/en/login?token=SECRETVALUE' }
+      const secret = await audit({ config, url: front.url, routes, env })
+      expect(secret.reason).toContain("didn't open: the address is [LOGIN] instead.")
     })
+
+    test.for([
+      ['at once', "router.beforeEach((to) => isBare(to) ? '/en?sort=1' : true)"],
+      [
+        'after a moment',
+        "let later; router.afterEach((to) => { clearTimeout(later); if (isBare(to)) later = setTimeout(() => router.replace('/en?sort=1'), 250) })",
+      ],
+    ] as const)(
+      'two addresses of one page are invalid, with others between them and a query added %s',
+      {
+        timeout: MINUTES,
+      },
+      async ([, addQuery], { expect }) => {
+        const script = `const timer = setInterval(() => {
+        const router = window.useNuxtApp?.()?.$router
+        if (!router) return
+        clearInterval(timer)
+        const isBare = (to) => to.path === '/en' && !to.query.sort
+        ${addQuery}
+      }, 5)`
+        const front = await startFront(app.url, { script })
+        const paths = ['/en', '/en/about', '/en?sort=1', '/en/contact']
+        const routes = paths.map((path) => ({ path }))
+        const check = await audit({ ...short, url: front.url, routes })
+        expect(check.result, check.reason).toBe('invalid')
+        expect(check.reason).toMatch(/^\/en\S* leads to the same page as \/en/)
+      },
+    )
 
     test('a reading waits for a request that starts while memory is collected', {
       timeout: MINUTES,

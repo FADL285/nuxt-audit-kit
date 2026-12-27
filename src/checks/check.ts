@@ -45,7 +45,10 @@ export interface CheckContext {
   startTarget(options?: StartOptions): Promise<RunningTarget>
   /** Aborts when the run must end early. Clean up and return soon: the runner waits 5 seconds. */
   readonly signal: AbortSignal
-  /** Saves one reading. Readings are kept even when the check doesn't finish. */
+  /**
+   * Saves one reading. Readings are kept even when the check doesn't finish. Throws when the run has
+   * to end, so that a walk with a problem is never judged.
+   */
   record(reading: ReadingInput): void
 }
 

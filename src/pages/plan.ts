@@ -98,8 +98,15 @@ function toPage(path: string): string {
 export function pageKey(path: string): string {
   const [pathname = '', search] = toPage(path).split(/\?(.*)/s)
   const key = decode(pathname.replace(/\/+$/, ''), /%(2[3-6BCF]|3[ABDF]|40)/g)
-  // In a query, '+' is a space.
-  return search ? `${key}?${decode(search.replaceAll('+', '%20'), /%(2[356B]|3D)/g)}` : key
+  if (!search) return key
+  // In a query, '+' is a space, and only the first '=' of a field has a meaning.
+  const fields = search.replaceAll('+', '%20').split('&')
+  const decoded = fields.map((field) => {
+    const [name = '', value] = field.split(/=(.*)/s)
+    const start = decode(name, /%(2[356B]|3D)/g)
+    return value === undefined ? start : `${start}=${decode(value, /%(2[356B])/g)}`
+  })
+  return `${key}?${decoded.join('&')}`
 }
 
 /** Leaves the codes in `special`, because the character itself would mean something else there. */

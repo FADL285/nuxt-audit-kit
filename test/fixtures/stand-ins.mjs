@@ -1,5 +1,5 @@
 // The real command line with small stand-in checks. STAND_INS picks them, in order.
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -196,6 +196,22 @@ const measures = {
       Date.now = () => now() + 60 * 60 * 1000
     }
     return outcome
+  },
+  async 'leaks as the app ends'({ record, startTarget }) {
+    const { pid } = await startTarget()
+    process.kill(pid)
+    await sleep(200)
+    return memory(record, rising(0.6, 45), rising(0, 0))
+  },
+  async 'leaks beside a blocked call'({ record, startTarget }) {
+    const { url } = await startTarget()
+    const call = `fetch('${url}/call?to=http://unlisted.test:8443/')`
+    const repeatAt = (round) => {
+      // Nothing else in this process can run before the reading is recorded.
+      if (round === 29) spawnSync(process.execPath, ['-e', call])
+      return rising(0.6, 45)(round)
+    }
+    return memory(record, repeatAt, rising(0, 0))
   },
   async plan({ plan }) {
     return { result: 'pass', reasons: [], details: { plan } }

@@ -43,6 +43,7 @@ export class TargetStarter {
   readonly #onProblem: (reason: string) => void
   readonly #starts: Promise<AppProcess>[] = []
   readonly #answered = new Set<AppProcess>()
+  readonly #watched = new Set<AppProcess>()
   readonly #seen = { used: new Set<string>(), blocked: new Set<string>() }
   #closed = false
 
@@ -123,6 +124,18 @@ export class TargetStarter {
   }
 
   /**
+   * Reports a blocked connection or an ended app now, and not a moment later, so that it counts for
+   * the right walk. What an ended app said may still be on its way, and is reported after this.
+   */
+  checkNow(): void {
+    for (const app of this.#watched) this.#look(app)
+    this.#reportBlocked()
+    for (const app of this.#watched) {
+      if (this.#answered.has(app) && app.hasEnded()) throw new Error('The app ended by itself.')
+    }
+  }
+
+  /**
    * Stops every app this check started, and says which remote hosts they reached.
    * `null` means unknown: an app at an address doesn't run under the guard.
    */
@@ -143,12 +156,14 @@ export class TargetStarter {
   }
 
   #watch(app: AppProcess): void {
+    this.#watched.add(app)
     const timer = setInterval(() => {
       this.#look(app)
       this.#reportBlocked()
     }, WATCH_MS)
     void app.exited.then((reason) => {
       clearInterval(timer)
+      this.#watched.delete(app)
       if (this.#closed) return
       // `start` tries again on another port.
       if (!this.#answered.has(app) && lostItsPort(app)) return
