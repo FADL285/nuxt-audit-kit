@@ -1,0 +1,67 @@
+import { spawn } from 'node:child_process'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { onTestFinished } from 'vitest'
+import type { RunFile, SummaryFile } from '../src/results/files.js'
+
+const bin = fileURLToPath(new URL('fixtures/stand-ins.mjs', import.meta.url))
+
+export const validConfig = {
+  name: 'shop',
+  target: { output: '.output' },
+  routes: [{ path: '/en' }],
+  results: 'results',
+}
+
+export function tempFolder(): string {
+  const folder = mkdtempSync(join(tmpdir(), 'nuxt-audit-kit-'))
+  onTestFinished(() => rmSync(folder, { recursive: true, force: true }))
+  return folder
+}
+
+/** Runs the command in its own folder, which holds `config.json` and serves as the home folder. */
+export async function runCommand(options: {
+  args?: string[]
+  checks?: string
+  config?: object | string
+  env?: Record<string, string>
+  folder?: string
+  /** Sent once the check prints `waiting`. */
+  signal?: NodeJS.Signals
+}) {
+  const { args = ['all', 'config.json'], checks = 'pass', config = validConfig } = options
+  const folder = options.folder ?? tempFolder()
+  const text = typeof config === 'string' ? config : JSON.stringify(config)
+  writeFileSync(join(folder, 'config.json'), text)
+
+  const child = spawn(process.execPath, [bin, ...args], {
+    cwd: folder,
+    env: { ...process.env, HOME: folder, STAND_INS: checks, ...options.env },
+  })
+  let stdout = ''
+  let stderr = ''
+  child.stdout.setEncoding('utf8').on('data', (chunk) => {
+    stdout += chunk
+    if (options.signal && !child.killed && stdout.includes('waiting')) child.kill(options.signal)
+  })
+  child.stderr.setEncoding('utf8').on('data', (chunk) => {
+    stderr += chunk
+  })
+  const status = await new Promise((resolve) => child.on('close', resolve))
+
+  const runFolder = /^Results: (.*)$/m.exec(stdout)?.[1] ?? ''
+  const read = (name: string) => JSON.parse(readFileSync(join(runFolder, name), 'utf8'))
+  return {
+    folder,
+    runFolder,
+    status,
+    stdout,
+    stderr,
+    runs: (root = 'results') =>
+      existsSync(join(folder, root, 'shop')) ? readdirSync(join(folder, root, 'shop')) : [],
+    runFile: () => read('run.json') as RunFile,
+    summary: () => read('summary.json') as SummaryFile,
+  }
+}

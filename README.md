@@ -2,7 +2,7 @@
 
 Measures a locally running production build of a Nuxt app and reports whether its memory keeps growing. It measures and explains; it never changes the app.
 
-This is early work. The command only prints its help and version so far. The [spec](https://github.com/FADL285/nuxt-audit-kit/issues/1) describes the first version.
+This is early work. The command reads a config file and can run checks, but it has none yet. The [spec](https://github.com/FADL285/nuxt-audit-kit/issues/1) describes the first version.
 
 ## Set up
 
@@ -23,6 +23,7 @@ This also turns on the Git hook that scans for secrets before each push.
 | Lint and check formatting    | `npm run lint`                            |
 | Fix formatting               | `npm run format`                          |
 | Test (builds first)          | `npm test`                                |
+| Update `config.schema.json`  | `npm run schema`                          |
 | Scan the history for secrets | `npm run scan:secrets`                    |
 | See the command's help       | `node dist/cli.js --help` (after a build) |
 
