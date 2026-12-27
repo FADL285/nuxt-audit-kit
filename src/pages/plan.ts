@@ -96,18 +96,23 @@ function toPage(path: string): string {
 
 /** The same page can be written with or without a slash at the end, or with encoded letters. */
 export function pageKey(path: string): string {
-  const page = toPage(path)
-  const [pathname = '', search] = page.split(/\?(.*)/s)
-  // Decoding keeps what stands for a special character, such as %2B, which can be written as %2b too.
-  const key = (pathname.replace(/\/+$/, '') + (search ? `?${search}` : '')).replace(
-    /%[\da-f]{2}/gi,
-    (code) => code.toUpperCase(),
-  )
-  try {
-    return decodeURI(key)
-  } catch {
-    return key
-  }
+  const [pathname = '', search] = toPage(path).split(/\?(.*)/s)
+  const key = decode(pathname.replace(/\/+$/, ''), /%(2[3-6BCF]|3[ABDF]|40)/g)
+  // In a query, '+' is a space.
+  return search ? `${key}?${decode(search.replaceAll('+', '%20'), /%(2[356B]|3D)/g)}` : key
+}
+
+/** Leaves the codes in `special`, because the character itself would mean something else there. */
+function decode(text: string, special: RegExp): string {
+  const encoded = text.replace(/%(?![\da-f]{2})/gi, '%25')
+  return encoded.replace(/(%[\da-f]{2})+/gi, (codes) => {
+    const upper = codes.toUpperCase()
+    try {
+      return decodeURIComponent(upper.replace(special, '%25$1'))
+    } catch {
+      return upper
+    }
+  })
 }
 
 function cycle(pages: string[], length: number): string[] {

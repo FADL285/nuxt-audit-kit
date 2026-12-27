@@ -92,9 +92,8 @@ export class Tab {
     this.#path = path
     this.#blockedHere = false
     const before = withoutHash(this.#page.url())
-    let finished: boolean
     try {
-      finished = await within(VISIT_TIMEOUT_MS, this.#page.evaluate(changePage, path))
+      await within(VISIT_TIMEOUT_MS, this.#page.evaluate(changePage, path))
     } catch (error) {
       this.#check()
       throw error instanceof TimeoutError
@@ -103,8 +102,8 @@ export class Tab {
     }
     await this.#settle(QUIET_MS.visit)
     await this.#confirm()
-    // Another move, such as the app's own redirect, may have replaced this one and opened the page.
-    if (!finished && withoutHash(this.#page.url()) === before) {
+    // The order of the visits never asks for the same page twice in a row.
+    if (withoutHash(this.#page.url()) === before) {
       throw new Error(
         `${path} didn't open: the app stayed on the page that was already open. If two addresses in the config lead to that page, remove one of them.`,
       )

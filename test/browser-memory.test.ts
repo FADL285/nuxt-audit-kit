@@ -310,20 +310,26 @@ describe.skipIf(!existsSync(SAMPLE_APP) && !process.env.CI)('on the sample app',
       expect(check.reason).toMatch(/^\/ didn't open: the address is \/en instead/)
     })
 
-    test('two addresses of one page are invalid', { timeout: MINUTES }, async ({ expect }) => {
-      // Opens the page without its query on the address that has it, as a default sort order does.
-      const script = `const timer = setInterval(() => {
+    test.for(['', '#top'])(
+      'two addresses of one page are invalid, also with "%s" added',
+      {
+        timeout: MINUTES,
+      },
+      async (hash, { expect }) => {
+        // Opens the page without its query on the address that has it, as a default sort order does.
+        const script = `const timer = setInterval(() => {
         const router = window.useNuxtApp?.()?.$router
         if (!router) return
         clearInterval(timer)
-        router.beforeEach((to) => to.path === '/en' && !to.query.sort ? '/en?sort=1' : true)
+        router.beforeEach((to) => to.path === '/en' && !to.query.sort ? '/en?sort=1${hash}' : true)
       }, 5)`
-      const front = await startFront(app.url, { script })
-      const routes = [{ path: '/en' }, { path: '/en?sort=1' }]
-      const check = await audit({ ...short, url: front.url, routes })
-      expect(check.result, check.reason).toBe('invalid')
-      expect(check.reason).toMatch(/^\/en(\?sort=1)? didn't open: the app stayed on the page/)
-    })
+        const front = await startFront(app.url, { script })
+        const routes = [{ path: '/en' }, { path: '/en?sort=1' }]
+        const check = await audit({ ...short, url: front.url, routes })
+        expect(check.result, check.reason).toBe('invalid')
+        expect(check.reason).toMatch(/^\/en(\?sort=1)? didn't open: the app stayed on the page/)
+      },
+    )
 
     test('a page that loads a new document is invalid', { timeout: MINUTES }, async ({
       expect,

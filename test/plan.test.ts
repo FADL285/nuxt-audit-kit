@@ -2,7 +2,7 @@ import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, test } from 'vitest'
 import { loadConfig } from '../src/config/load.js'
-import { planPages } from '../src/pages/plan.js'
+import { pageKey, planPages } from '../src/pages/plan.js'
 import { runCommand, tempFolder, validConfig } from './stand-ins.js'
 
 const slugs = (count: number) => Array.from({ length: count }, (_, i) => `p${i + 1}`)
@@ -77,16 +77,20 @@ describe('page plan', () => {
     expect(urls[1]?.pathname).toBe('/C++')
   })
 
-  test('a page with an encoded value can be skipped however its code is written', () => {
-    const routes = [{ path: '/find?q=[q]', params: { q: ['C++', ...slugs(6)] } }]
-    const { fresh } = plan({ routes, skip: ['/find?q=C%2b%2b'] })
-    expect(fresh.flat().join()).not.toContain('C%2B')
-
-    // A lone '%' beside the code changes nothing, and an encoded '%' makes it another page.
-    const odd = [{ path: '/find?rate=50%&q=[q]', params: { q: ['+', '%252b', ...slugs(5)] } }]
-    const pages = plan({ routes: odd, skip: ['/find?rate=50%&q=%2b'] }).fresh.flat()
-    expect(pages).toContain('/find?rate=50%&q=%252b')
-    expect(pages).not.toContain('/find?rate=50%&q=%2B')
+  test.each([
+    ['?q=C%2B%2B', '?q=C%2b%2b', true],
+    ['?rate=50%&q=%41', '?rate=50%25&q=A', true],
+    ['?q=a b', '?q=a+b', true],
+    ['?q=a,b', '?q=a%2Cb', true],
+    ['a+b', 'a%2Bb', false],
+    ['a+b', 'a b', false],
+    ['a/b', 'a%2Fb', false],
+    ['?q=a+b', '?q=a%2Bb', false],
+    ['?q=%252B', '?q=%2B', false],
+    ['?q=%252b', '?q=%2B', false],
+    ['?q=a&b', '?q=a%26b', false],
+  ])('/%s and /%s are the same page: %s', (one, other, same) => {
+    expect(pageKey(`/${one}`) === pageKey(`/${other}`)).toBe(same)
   })
 
   test('a value can hold any text, and stays on the app', () => {

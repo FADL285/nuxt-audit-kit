@@ -41,11 +41,8 @@ export function connectToRouter(): boolean {
   return true
 }
 
-/**
- * Changes page and comes back when Nuxt shows the new page, or its error page. Returns false when the
- * router reports that it didn't finish the move.
- */
-export async function changePage(path: string): Promise<boolean> {
+/** Changes page and comes back when Nuxt shows the new page, or its error page. */
+export async function changePage(path: string): Promise<void> {
   const page = globalThis as unknown as PageWindow
   const nuxt = page.useNuxtApp?.()
   if (!nuxt?.$router) throw new Error("the app's router is gone")
@@ -53,13 +50,10 @@ export async function changePage(path: string): Promise<boolean> {
   const { base } = nuxt.$router.options.history
   const rest = path.slice(base.length)
   const inside = base !== '' && path.startsWith(base) && /^([/?]|$)/.test(rest)
-  const failure = await nuxt.$router.push(
-    inside ? (rest.startsWith('/') ? rest : `/${rest}`) : path,
-  )
+  await nuxt.$router.push(inside ? (rest.startsWith('/') ? rest : `/${rest}`) : path)
   // The router is done before Vue starts to draw the page.
   do await new Promise((resolve) => setTimeout(resolve, 10))
   while (page.__nuxtAuditKitPending && !nuxt.payload.error)
-  return !failure
 }
 
 export interface Sight {
