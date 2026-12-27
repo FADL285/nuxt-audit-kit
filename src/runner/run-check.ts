@@ -1,5 +1,6 @@
 import type { Check, Outcome, Reading } from '../checks/check.js'
 import type { Config } from '../config/load.js'
+import { judgeWalks } from '../growth/judge.js'
 import type { PagePlan } from '../pages/plan.js'
 import type { CheckSummary } from '../results/files.js'
 import { isResult } from '../results/result.js'
@@ -23,7 +24,16 @@ export async function runCheck(
   // The first reason to stop is the one reported.
   const stopper = new AbortController()
   const { signal } = stopper
-  const stop = (reason: string) => stopper.abort(reason)
+  let stopReason: string | undefined
+  const stop = (reason: string) => {
+    stopReason ??= reason
+    stopper.abort(reason)
+  }
+  let targetProblem: string | undefined
+  const onTargetProblem = (reason: string) => {
+    targetProblem ??= reason
+    stopper.abort(reason)
+  }
   const onInterrupt = () => stop('The run was stopped before this check finished.')
   // An error thrown from an event or a timer doesn't reach the check's promise.
   const onCrash = (error: unknown) => stop(messageOf(error))
@@ -38,7 +48,7 @@ export async function runCheck(
     config,
     list: check.allowedHosts,
     signal,
-    onProblem: stop,
+    onProblem: onTargetProblem,
   })
 
   let outcome: Outcome | 'abandoned'
@@ -74,7 +84,10 @@ export async function runCheck(
   }
 
   const abandoned = outcome === 'abandoned'
-  const final = outcome === 'abandoned' || signal.aborted ? invalid(String(signal.reason)) : outcome
+  let final = outcome === 'abandoned' || signal.aborted ? invalid(String(signal.reason)) : outcome
+  if (outcome !== 'abandoned' && targetProblem && !stopReason) {
+    final = keepEarlierLeak(outcome, targetProblem) ?? final
+  }
   const { result, reasons, details } = readyToSave(final, secretNames(config))
   return {
     abandoned,
@@ -111,6 +124,26 @@ export function notRun(check: Check, config: Config, reason: string): CheckSumma
     limits: check.limits,
     remoteHosts: 'url' in config.target ? null : { used: [], blocked: [] },
     details: {},
+  }
+}
+
+/** A leak confirmed in the first walk stays found when the app breaks in the second one. */
+function keepEarlierLeak(outcome: Outcome | undefined, problem: string): Outcome | undefined {
+  const { repeat, fresh } = outcome?.details?.walks ?? {}
+  if (!Array.isArray(outcome?.reasons) || repeat?.result !== 'fail') return undefined
+  if (!fresh || typeof fresh === 'string') return undefined
+
+  const [first = '', ...others] = outcome.reasons
+  if (fresh.result === 'invalid') {
+    const isKnown = first.includes(problem)
+    return isKnown ? outcome : { ...outcome, reasons: [first, ...others, problem] }
+  }
+  // The problem was noticed only when the walk had ended, so its judgement can't stay either.
+  const walks = { repeat, fresh: { result: 'invalid', reason: problem, metrics: {} } as const }
+  return {
+    result: 'fail',
+    reasons: [judgeWalks(walks.repeat, walks.fresh).reason, ...others],
+    details: { ...outcome.details, walks },
   }
 }
 

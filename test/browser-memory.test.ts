@@ -129,6 +129,7 @@ test.each([
   ['net::ERR_FAILED at http://a.test/x?token=S', 'net::ERR_FAILED at http://a.test/x'],
   ['No match for /x#access_token=S here', 'No match for /x here'],
   ["can't open https://user:S@a.test/x", "can't open https://a.test/x"],
+  ["can't open https://user:S@S@a.test/x", "can't open https://a.test/x"],
   ['Is "it" there? No #1', 'Is "it" there? No #1'],
 ])('%s is shown without its query', (text, expected) => {
   expect(withoutQueries(text)).toBe(expected)
@@ -143,7 +144,7 @@ test.each([
   const pushed: string[] = []
   const $router = {
     options: { history: { base: '/shop' } },
-    push: async (to: string) => pushed.push(to),
+    push: async (to: string) => void pushed.push(to),
   }
   vi.stubGlobal('useNuxtApp', () => ({ $router, payload: {} }))
   await changePage(path)
@@ -255,6 +256,43 @@ describe.skipIf(!existsSync(SAMPLE_APP) && !process.env.CI)('on the sample app',
       expect(check.result, check.reason).toBe('invalid')
     })
 
+    test('any status but 200 is invalid', { timeout: MINUTES }, async ({ expect }) => {
+      const front = await startFront(app.url, { status: 201 })
+      const check = await audit({ ...short, url: front.url })
+      expect(check.reason).toBe('/en answered with status 201.')
+      expect(check.result, check.reason).toBe('invalid')
+    })
+
+    test('an error page from the server counts, also when the app clears it', {
+      timeout: MINUTES,
+    }, async ({ expect }) => {
+      const script = `setInterval(() => {
+        const nuxt = window.useNuxtApp?.()
+        if (nuxt) nuxt.payload.error = undefined
+      }, 1)`
+      const front = await startFront(app.url, { status: 200, script })
+      const missing = [{ path: '/en/nothing' }, { path: '/en' }]
+      const check = await audit({ ...short, url: front.url, routes: missing })
+      expect(check.reason).toBe('/en/nothing showed the error page.')
+      expect(check.result, check.reason).toBe('invalid')
+    })
+
+    test('data that a service worker is kept from gives warn at best', {
+      timeout: 3 * MINUTES,
+    }, async ({ expect }) => {
+      const front = await startFront(app.url, {
+        script: "navigator.serviceWorker.register('/worker.js')",
+        files: {
+          '/worker.js': `
+            const ask = () => fetch('https://blocked.test/data').catch(() => {})
+            self.addEventListener('install', (event) => event.waitUntil(ask()))`,
+        },
+      })
+      const check = await audit({ ...short, url: front.url })
+      expect(check, check.reason).toMatchObject({ result: 'warn', status: 0 })
+      expect(check.reason).toContain('Pages asked blocked.test:443 for data')
+    })
+
     test('a router that never starts is invalid', { timeout: MINUTES }, async ({ expect }) => {
       const front = await startFront(app.url, { answer: (path) => path.endsWith('.js') && 404 })
       const check = await audit({ ...short, url: front.url })
@@ -271,6 +309,27 @@ describe.skipIf(!existsSync(SAMPLE_APP) && !process.env.CI)('on the sample app',
       expect(check.result, check.reason).toBe('invalid')
       expect(check.reason).toMatch(/^\/ didn't open: the address is \/en instead/)
     })
+
+    test.for(['', '#top'])(
+      'two addresses of one page are invalid, also with "%s" added',
+      {
+        timeout: MINUTES,
+      },
+      async (hash, { expect }) => {
+        // Opens the page without its query on the address that has it, as a default sort order does.
+        const script = `const timer = setInterval(() => {
+        const router = window.useNuxtApp?.()?.$router
+        if (!router) return
+        clearInterval(timer)
+        router.beforeEach((to) => to.path === '/en' && !to.query.sort ? '/en?sort=1${hash}' : true)
+      }, 5)`
+        const front = await startFront(app.url, { script })
+        const routes = [{ path: '/en' }, { path: '/en?sort=1' }]
+        const check = await audit({ ...short, url: front.url, routes })
+        expect(check.result, check.reason).toBe('invalid')
+        expect(check.reason).toMatch(/^\/en(\?sort=1)? didn't open: the app stayed on the page/)
+      },
+    )
 
     test('a page that loads a new document is invalid', { timeout: MINUTES }, async ({
       expect,
@@ -709,15 +768,22 @@ async function startFront(
     status?: number
     /** Added to every page. */
     script?: string
+    /** Scripts that the app doesn't have, by path. */
+    files?: Record<string, string>
     answer?: (path: string) => Answer | Promise<Answer>
   },
 ) {
   const server = http.createServer(async (request, response) => {
-    const answer = await options.answer?.(new URL(request.url ?? '', target).pathname)
+    const { pathname } = new URL(request.url ?? '', target)
+    const file = options.files?.[pathname]
+    if (file) return void response.writeHead(200, { 'content-type': 'text/javascript' }).end(file)
+    const answer = await options.answer?.(pathname)
     if (answer === 'never') return
     if (answer === 'hang up') return void request.socket.destroy()
     if (answer) return void response.writeHead(answer).end()
-    const reply = await fetch(target + request.url, { redirect: 'manual' })
+    // Nuxt sends its error page only to those who ask for HTML.
+    const headers = { accept: request.headers.accept ?? '*/*' }
+    const reply = await fetch(target + request.url, { redirect: 'manual', headers })
     const type = reply.headers.get('content-type') ?? ''
     const body = Buffer.from(await reply.arrayBuffer())
     const script = options.script ? `<script>${options.script}</script>` : ''

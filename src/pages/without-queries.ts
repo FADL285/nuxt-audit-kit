@@ -5,7 +5,7 @@
  */
 export function withoutQueries(text: string): string {
   return text
-    .replace(/\/\/[^\s/?#@]*@/g, '//')
+    .replace(/\/\/[^\s/?#]*@/g, '//')
     .replace(/(["'`])([^\s"'`?#]*)[?#][^\s"'`].*\1/gs, '$1$2$1')
     .replace(/(?<=[^\s"'`])[?#][^\s"'`]\S*/g, '')
 }

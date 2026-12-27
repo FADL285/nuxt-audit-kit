@@ -73,9 +73,12 @@ function pageTypes({ routes, skip }: Config): PageType[] {
     const count = Math.max(1, ...Object.values(params).map((values) => values.length))
     for (let i = 0; i < count; i++) {
       const page = toPage(
-        path.replace(/\[(\w+)\]/g, (_, name: string) =>
-          (params[name]?.[i] ?? '').replace(/[?#]/g, encodeURIComponent),
-        ),
+        path.replace(/\[(\w+)\]/g, (_, name: string, position: number) => {
+          // After the '?', '&' and '+' would change what the app reads. A '%' stays, because the value
+          // can come from an address, where it's encoded already.
+          const special = path.slice(0, position).includes('?') ? /[?#&+]/g : /[?#]/g
+          return (params[name]?.[i] ?? '').replace(special, encodeURIComponent)
+        }),
       )
       if (seen.has(pageKey(page))) continue
       seen.add(pageKey(page))
@@ -93,14 +96,23 @@ function toPage(path: string): string {
 
 /** The same page can be written with or without a slash at the end, or with encoded letters. */
 export function pageKey(path: string): string {
-  const page = toPage(path)
-  const [pathname = '', search] = page.split(/\?(.*)/s)
-  const key = pathname.replace(/\/+$/, '') + (search ? `?${search}` : '')
-  try {
-    return decodeURI(key)
-  } catch {
-    return key
-  }
+  const [pathname = '', search] = toPage(path).split(/\?(.*)/s)
+  const key = decode(pathname.replace(/\/+$/, ''), /%(2[3-6BCF]|3[ABDF]|40)/g)
+  // In a query, '+' is a space.
+  return search ? `${key}?${decode(search.replaceAll('+', '%20'), /%(2[356B]|3D)/g)}` : key
+}
+
+/** Leaves the codes in `special`, because the character itself would mean something else there. */
+function decode(text: string, special: RegExp): string {
+  const encoded = text.replace(/%(?![\da-f]{2})/gi, '%25')
+  return encoded.replace(/(%[\da-f]{2})+/gi, (codes) => {
+    const upper = codes.toUpperCase()
+    try {
+      return decodeURIComponent(upper.replace(special, '%25$1'))
+    } catch {
+      return upper
+    }
+  })
 }
 
 function cycle(pages: string[], length: number): string[] {

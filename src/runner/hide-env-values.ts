@@ -1,23 +1,28 @@
 import type { Config } from '../config/load.js'
 
-/** Shorter values, such as `true` or `3000`, aren't secrets and would garble ordinary text. */
-const MIN_LENGTH = 8
+/**
+ * A short plain word or number, such as `true` or `3000`, is rarely a secret, and hiding it would
+ * garble ordinary text.
+ */
+const isPlain = (value: string) => value.length < 4 || /^([a-z]{1,7}|\d{1,7})$/i.test(value)
 
 /**
  * A message or a page address can quote a variable's value, so it is replaced by the name before
- * saving, in object keys too. Throws when the data can't be written as JSON.
+ * saving, in object keys too. The kit's own field names stay, because the report looks for them. They
+ * are plain words, and the other keys are page addresses. Throws when the data can't be written as JSON.
  */
 export function hideEnvValues<T>(data: T, names: readonly string[]): T {
   const secrets = names
     .map((name) => ({ name, value: process.env[name] ?? '' }))
-    .filter(({ value }) => value.length >= MIN_LENGTH)
+    .filter(({ value }) => !isPlain(value))
     .sort((a, b) => b.value.length - a.value.length)
   const hide = (text: string) =>
     secrets.reduce((result, { name, value }) => result.replaceAll(value, `[${name}]`), text)
+  const hideInKey = (key: string) => (/^[a-z]+$/i.test(key) ? key : hide(key))
   return JSON.parse(JSON.stringify(data), (_, value) => {
     if (typeof value === 'string') return hide(value)
     if (value === null || typeof value !== 'object' || Array.isArray(value)) return value
-    return Object.fromEntries(Object.entries(value).map(([key, item]) => [hide(key), item]))
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [hideInKey(key), item]))
   })
 }
 

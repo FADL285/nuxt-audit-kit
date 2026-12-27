@@ -65,7 +65,7 @@ describe('starting the built app', () => {
     expect(url).toBe(`http://127.0.0.1:${answers[0].PORT}`)
     expect(answers[0]).toMatchObject({
       NODE_ENV: 'production',
-      API_TOKEN: 'made-up',
+      API_TOKEN: '[API_TOKEN]',
       // How doctor recognises it later.
       NUXT_AUDIT_KIT_RUN: expect.stringMatching(/^[0-9a-f-]{36}$/),
     })
@@ -90,6 +90,20 @@ describe('starting the built app', () => {
     const result = await runApp({ mode: 'silent', env: { TIMEOUT_MS: '1000' } })
     expect(result.status).toBe(2)
     expect(result.check()?.reasons[0]).toMatch(/didn't answer at http:\S+ within 1 seconds/)
+  })
+
+  test.each([
+    ['in the second walk', {}, 'fail'],
+    ['in the only walk', { ONE_WALK: 'yes' }, 'invalid'],
+    ['and the machine sleeps', { SLEEPS: 'yes' }, 'invalid'],
+  ])('a confirmed leak, then the app ends %s', async (_, env, expected) => {
+    const result = await runApp({ checks: 'leaks before the app ends', env })
+    expect(result.check()?.result).toBe(expected)
+    expect(result.check()?.reasons.join()).toContain('The app ended by itself')
+    if (expected === 'fail') {
+      expect(result.check()?.details).toMatchObject({ walks: { fresh: { result: 'invalid' } } })
+      expect(result.check()?.reasons[0]).not.toContain('no growth')
+    }
   })
 
   test('an app that ends early is invalid, with what it said', async () => {
@@ -337,7 +351,7 @@ describe('remote hosts', () => {
     const config = lists(['api.test'], [])
     const browser = await runApp({ config })
     expect(browser.stdout).toMatch(
-      /^visits: may reach api\.test:443\. It makes up to 6 page requests, 4 at a time\./,
+      /^visits: may reach api\.test:443\. It makes about 6 page requests, 4 at a time\./,
     )
     const server = await runApp({ config, env: { HOST_LIST: 'server' } })
     expect(server.stdout).not.toContain('may reach')

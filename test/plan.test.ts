@@ -2,7 +2,7 @@ import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, test } from 'vitest'
 import { loadConfig } from '../src/config/load.js'
-import { planPages } from '../src/pages/plan.js'
+import { pageKey, planPages } from '../src/pages/plan.js'
 import { runCommand, tempFolder, validConfig } from './stand-ins.js'
 
 const slugs = (count: number) => Array.from({ length: count }, (_, i) => `p${i + 1}`)
@@ -65,6 +65,32 @@ describe('page plan', () => {
     expect(plan({}).freshProblems[0]).toContain('set noFreshPages')
     const quiet = plan({ noFreshPages: true, routes: [product(slugs(9))] })
     expect(quiet).toMatchObject({ fresh: [], freshProblems: [] })
+  })
+
+  test('a value in a query stays one value', () => {
+    const terms = ['R&D', 'C++', 'what?', 'a b', '50%', 'x=1']
+    const { fresh } = plan({ routes: [{ path: '/[x]?q=[q]', params: { x: terms, q: terms } }] })
+    const urls = fresh.flat().map((page) => new URL(page, 'http://localhost'))
+    expect(urls.map(({ searchParams }) => [...searchParams])).toEqual(
+      terms.map((term) => [['q', term]]),
+    )
+    expect(urls[1]?.pathname).toBe('/C++')
+  })
+
+  test.each([
+    ['?q=C%2B%2B', '?q=C%2b%2b', true],
+    ['?rate=50%&q=%41', '?rate=50%25&q=A', true],
+    ['?q=a b', '?q=a+b', true],
+    ['?q=a,b', '?q=a%2Cb', true],
+    ['a+b', 'a%2Bb', false],
+    ['a+b', 'a b', false],
+    ['a/b', 'a%2Fb', false],
+    ['?q=a+b', '?q=a%2Bb', false],
+    ['?q=%252B', '?q=%2B', false],
+    ['?q=%252b', '?q=%2B', false],
+    ['?q=a&b', '?q=a%26b', false],
+  ])('/%s and /%s are the same page: %s', (one, other, same) => {
+    expect(pageKey(`/${one}`) === pageKey(`/${other}`)).toBe(same)
   })
 
   test('a value can hold any text, and stays on the app', () => {

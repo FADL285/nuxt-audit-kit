@@ -32,17 +32,18 @@ export function describeRefused(refused: Readonly<RefusedData>): string[] {
           `A data request was refused with status ${refused[pages[0]]} on ${firstOf(pages)}. ${meaning}`,
         ]
   const pages = Object.keys(refused)
-  const isLogin = (page: string) => needsLogin(refused[page] ?? 0)
-  return [
-    ...about(
-      pages.filter(isLogin),
-      "It probably needs a login or a valid token, so the content behind it wasn't measured and the result can't be better than warn.",
-    ),
-    ...about(
-      pages.filter((page) => !isLogin(page)),
-      "If you didn't expect that, fix it and run again: the pages were measured without this data.",
-    ),
-  ]
+  const statuses = [...new Set(Object.values(refused))]
+  // Those that change the result go first.
+  return statuses
+    .toSorted((a, b) => Number(needsLogin(b)) - Number(needsLogin(a)))
+    .flatMap((status) =>
+      about(
+        pages.filter((page) => refused[page] === status),
+        needsLogin(status)
+          ? "It probably needs a login or a valid token, so the content behind it wasn't measured and the result can't be better than warn."
+          : "If you didn't expect that, fix it and run again: the pages were measured without this data.",
+      ),
+    )
 }
 
 export function firstOf([first, ...others]: readonly string[]): string {

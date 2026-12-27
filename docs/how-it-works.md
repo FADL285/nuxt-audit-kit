@@ -124,5 +124,3 @@ A page without its data keeps less memory, so the kit looks for data requests th
 
 - **It isn't a load test.** It doesn't say how much memory a container needs or how the app behaves under traffic.
 - **It doesn't find the line of code.** The report gives leads, never proven causes.
-
-One known gap can also hide a leak that was already found: if the server crashes, or tries to reach a blocked host, during the fresh walk, the result is `invalid` even when the repeat walk had confirmed a leak ([#28](https://github.com/FADL285/nuxt-audit-kit/issues/28)).
