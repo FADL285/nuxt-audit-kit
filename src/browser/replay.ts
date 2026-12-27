@@ -136,7 +136,10 @@ async function waitUntilUsable(tab: GuardedTab, step: Action): Promise<void> {
   } else if (step.on) await field(step.on, (element) => element.isEnabled())
 }
 
-/** The mouse can reach it, and it doesn't move any more. */
+/**
+ * Waits until the mouse can reach it and it doesn't move any more. When that can't be seen in time,
+ * the step is still tried, because Playwright can use some elements that this doesn't understand.
+ */
 async function waitUntilReachable(element: Locator): Promise<void> {
   await element.waitFor()
   await element.scrollIntoViewIfNeeded()
@@ -148,7 +151,7 @@ async function waitUntilReachable(element: Locator): Promise<void> {
     last = place
     return same
   }
-  if (!(await until(isStill))) throw new Error(UNUSABLE)
+  await until(isStill)
 }
 
 async function act(tab: GuardedTab, step: Action): Promise<Scrolled | undefined> {

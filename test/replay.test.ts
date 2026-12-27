@@ -3,7 +3,9 @@ import http from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { homedir } from 'node:os'
 import { fileURLToPath } from 'node:url'
+import { chromium } from 'playwright-core'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
+import { reachablePlace } from '../src/browser/reach.js'
 import { loadConfig } from '../src/config/load.js'
 import { runCommand, tempFolder } from './stand-ins.js'
 
@@ -101,6 +103,21 @@ const PAGES: Record<string, string> = {
     <div style="height: 2500px">Long</div>
     <button onmouseenter="more.hidden = false">Menu</button><p id="more" hidden>More text</p>
     <div style="height: 2500px">Long</div>`,
+  // Buttons that are found in another place than where the mouse finds them.
+  '/shapes': `<div style="height: 2500px">Long</div><script>
+      customElements.define('x-b', class extends HTMLElement {
+        constructor() {
+          super()
+          this.attachShadow({ mode: 'open' }).innerHTML = '<button><slot></slot></button>'
+        } })</script>
+    <x-b onclick="more.hidden = false"><span>Element</span></x-b>
+    <x-b onclick="more.hidden = false">Words</x-b>
+    <button style="display: contents" onclick="more.hidden = false">Contents</button>
+    <p id="more" hidden>More text</p>`,
+  // It never stays in one place for long, but Playwright can click it.
+  '/creeping': `<button style="position: relative" onclick="more.hidden = false">Creep</button>
+    <p id="more" hidden>More text</p><script>let left = 0
+      setInterval(() => { document.querySelector('button').style.left = ++left + 'px' }, 90)</script>`,
   // The visitor is led away a little after the click.
   '/drift': `<button onclick="more.hidden = false
       setTimeout(() => history.pushState({}, '', '/logout'), 1500)
@@ -136,6 +153,26 @@ beforeAll(async () => {
 
 const button = (name: string) => ({ role: 'button', name })
 const more = { expect: { css: '#more' } }
+
+// `try` also works without this, but then such a step takes 10 seconds longer.
+test('where the mouse reaches a button is seen without using it', LIMIT, async ({ expect }) => {
+  const browser = await chromium.launch()
+  try {
+    const page = await browser.newPage()
+    const placeOf = async (address: string, name: string) => {
+      await page.goto(`${target.url}${address}`)
+      const found = page.getByRole('button', { name })
+      await found.scrollIntoViewIfNeeded()
+      return found.evaluate(reachablePlace, 0)
+    }
+    for (const name of ['Element', 'Words', 'Contents']) {
+      expect(await placeOf('/shapes', name), name).not.toBe('')
+    }
+    expect(await placeOf('/shop', 'Under')).toBe('')
+  } finally {
+    await browser.close()
+  }
+})
 
 describe.concurrent('on made-up pages', () => {
   test('the page is shown as it is after the last step', LIMIT, async ({ expect }) => {
@@ -197,6 +234,19 @@ describe.concurrent('on made-up pages', () => {
   test('a menu that opens under the mouse is the doing of a click', LIMIT, async ({ expect }) => {
     const steps = [{ click: button('Menu') }, more]
     const { status, stdout } = await replay(target, { page: '/bars', steps })
+    expect(status, stdout).toBe(0)
+  })
+
+  test.for([
+    ['/shapes', 'Element'],
+    ['/shapes', 'Words'],
+    ['/shapes', 'Contents'],
+    ['/creeping', 'Creep'],
+  ] as const)('%s: the button "%s" can be used', LIMIT, async ([page, name], { expect }) => {
+    const { status, stdout } = await replay(target, {
+      page,
+      steps: [{ click: button(name) }, more],
+    })
     expect(status, stdout).toBe(0)
   })
 

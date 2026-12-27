@@ -100,7 +100,7 @@ The kit can't see these:
 
 `try` does the steps of a scenario once, in the order of the config, without AI. After each step it waits until the page has made no request for half a second, for up to 5 seconds.
 
-- **A step gets 10 seconds.** An element has to be there, be the only match, be visible and be enabled by then.
+- **A step gets 10 seconds.** An element has to be there, be the only match, be visible and be enabled by then. When something seems to be in front of it for all that time, the browser still tries the click or hover, for 10 more seconds, and decides.
 - **An `expect` is looked at twice.** The kit first waits until the step before it can be done, and then the `expect` must not hold yet. Only then does it show that the step did something. Only text that a visitor can see counts.
 - **It stops at the first problem.** That is also a step that leads to an error page or status, to another site or to a page in `skip`. A plain link to a skipped page is stopped before it opens. A move inside the app or a redirect is only noticed afterwards.
 
