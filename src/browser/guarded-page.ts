@@ -11,6 +11,7 @@ import {
 import { launch } from '../checks/browser-memory/index.js'
 import type { Config } from '../config/load.js'
 import { isSkipped } from '../pages/plan.js'
+import { cleanPath, secretNames } from '../runner/hide-env-values.js'
 import { TargetStarter } from '../target/start.js'
 import { GUARDED_BROWSER, WriteGuard } from './write-guard.js'
 
@@ -54,7 +55,8 @@ export async function withGuardedPage<T>(
     TOTAL_TIMEOUT_MS,
   )
 
-  const guard = new WriteGuard()
+  const secrets = secretNames(config)
+  const guard = new WriteGuard(secrets)
   const targets = new TargetStarter({ config, list: 'browser', signal, onProblem: stop })
   let gate: Gate | undefined
   let browser: Browser | undefined
@@ -72,7 +74,7 @@ export async function withGuardedPage<T>(
     const { origin } = new URL(url)
     const context = await guard.newContext(browser, origin)
     context.setDefaultTimeout(ACTION_TIMEOUT_MS)
-    const tab = new GuardedTab(await context.newPage(), origin, config.skip)
+    const tab = new GuardedTab(await context.newPage(), origin, config.skip, secrets)
     await tab.refuseSkipped()
     value = await work(tab)
   } catch (error) {
@@ -100,14 +102,16 @@ export class GuardedTab {
   readonly page: Page
   readonly #origin: string
   readonly #skip: readonly string[]
+  readonly #secrets: readonly string[]
   /** The skipped page that something tried to open. */
   #refused: string | undefined
   readonly #open = new Set<Request>()
   #lastRequestAt = 0
   #patienceMs = LONGEST_SETTLE_MS
 
-  constructor(page: Page, origin: string, skip: readonly string[]) {
+  constructor(page: Page, origin: string, skip: readonly string[], secrets: readonly string[]) {
     this.page = page
+    this.#secrets = secrets
     this.#origin = origin
     this.#skip = skip
     page.on('request', (request) => {
@@ -133,7 +137,7 @@ export class GuardedTab {
       async (route, request) => {
         // Anything but a GET is for the write guard, which names it.
         if (!request.isNavigationRequest() || request.method() !== 'GET') return route.fallback()
-        if (!isInFrame(request)) this.#refused = new URL(request.url()).pathname
+        if (!isInFrame(request)) this.#refused = this.shown(request.url())
         await route.abort('aborted').catch(() => {})
       },
     )
@@ -152,7 +156,12 @@ export class GuardedTab {
     const isReady = await this.#waitForApp()
     await this.settle()
     const { pathname } = await this.#address(path)
-    return { pathname, isReady }
+    return { pathname, shown: this.shown(), isReady }
+  }
+
+  /** An address as it may be printed: without secret values, its query, and the app's own origin. */
+  shown(address = this.page.url()): string {
+    return cleanPath(address, this.#origin, this.#secrets)
   }
 
   /**
@@ -171,7 +180,9 @@ export class GuardedTab {
 
   async #address(what: string): Promise<URL> {
     const url = new URL(this.page.url())
-    const skipped = isSkipped(this.#skip, url.pathname + url.search) ? url.pathname : this.#refused
+    const skipped = isSkipped(this.#skip, url.pathname + url.search)
+      ? this.shown(url.href)
+      : this.#refused
     this.#refused = undefined
     if (skipped !== undefined) {
       throw new Error(`${what} leads to ${skipped}, which is in the skip list.`)
@@ -238,6 +249,8 @@ export class GuardedTab {
 export interface OpenedPage {
   /** Where the visitor ended up, which is another page after a redirect. */
   pathname: string
+  /** The same, as it may be printed. */
+  shown: string
   /** False when the app's scripts didn't take over, so that its controls may do nothing. */
   isReady: boolean
 }

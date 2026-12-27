@@ -63,7 +63,7 @@ beforeAll(async () => {
   secure = await startRecorder(true)
   // The gate reports to the guard of the test that is running.
   const gate = await openGate([], {
-    policy: new WriteGuard().policy,
+    policy: new WriteGuard([]).policy,
     stops: (request) => guard.stops(request),
   })
   browser = await launch(gate, GUARDED_BROWSER)
@@ -80,7 +80,7 @@ beforeAll(async () => {
  * takes a made-up certificate only when `trusted` is on HTTPS.
  */
 async function attempt(script: string, server: Server, waitMs = 600, trusted = server) {
-  guard = new WriteGuard()
+  guard = new WriteGuard([])
   server.arrived.length = 0
   const context = await guard.newContext(browser, trusted.origin)
   const page = await context.newPage()

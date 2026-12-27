@@ -43,6 +43,12 @@ async function replay(
 const NUXT = `<script>window.useNuxtApp = () => ({
   $router: { options: { history: { base: '' } } }, payload: window.payload ?? {}, hook() {} })</script>`
 
+const HOOK = '/hook/PRIVATE-PATH?token=S'
+
+const comesFirst = (disabled: string) => `<p id="more" hidden>More text</p><script>
+  setTimeout(() => { more.hidden = false }, 2500)
+  setTimeout(() => { ${disabled}.disabled = false }, 3000)</script>`
+
 const PAGES: Record<string, string> = {
   '/shop': `<title>Shop</title>
     <button onclick="more.hidden = !more.hidden">More</button>
@@ -61,7 +67,7 @@ const PAGES: Record<string, string> = {
     <button onclick="history.pushState({}, '', '/logout')">Router</button>
     <a href="/dead">Dead</a> <a href="http://else.test/">Else</a>
     <select aria-label="Size"><option value="1">Small</option><option value="2"> Very
-      large </option></select>
+      large </option><option disabled>Never</option></select>
     <input aria-label="Name" onkeydown="if (event.key === 'Enter') more.hidden = false">
     <input aria-label="Locked" disabled>
     <a href="/gone">Gone</a> <a href="/broken">Broken</a>
@@ -115,6 +121,28 @@ const PAGES: Record<string, string> = {
     <button style="display: contents" onclick="more.hidden = false">Contents</button>
     <p id="more" hidden>More text</p>`,
   '/wide': `<button style="position: fixed; left: 0; top: 0; width: 300vw">Wide</button>`,
+  // Everything here uses one secret address.
+  '/hooks': `<button onclick="fetch('${HOOK}', { method: 'POST' }).catch(() => {})
+      new WebSocket(location.origin.replace('http', 'ws') + '${HOOK}')
+      history.pushState({}, '', '${HOOK}'); more.hidden = false">Hook</button>
+    <a href="${HOOK}">Link</a><form method="post" action="${HOOK}"><input aria-label="Name"></form>
+    <p id="more" hidden>More text</p>`,
+  // The request starts after the click has settled, and its answer leads away.
+  '/answer': `<button onclick="setTimeout(() => { more.hidden = false
+      fetch('/late').then(() => history.pushState({}, '', '/logout')) }, 1000)">Send</button>
+    <p id="more" hidden>More text</p>`,
+  // What is expected comes by itself, while the option or the button can't be used yet.
+  '/option': `<select aria-label="Size"><option>Small</option><option disabled>Large</option></select>
+    ${comesFirst("document.querySelector('option[disabled]')")}`,
+  '/group': `<select aria-label="Size"><option>Small</option>
+      <optgroup label="More" disabled><option>Large</option></optgroup></select>
+    ${comesFirst("document.querySelector('optgroup')")}`,
+  '/scrolled': `<div style="height: 2500px">Long</div><button>Go</button><p id="more" hidden>More
+      text</p><script>addEventListener('scroll', () => {
+        const go = document.querySelector('button')
+        go.disabled = true
+        setTimeout(() => { more.hidden = false }, 700)
+        setTimeout(() => { go.disabled = false }, 1500) }, { once: true })</script>`,
   // It moves on while its controls are listed.
   '/moving': `<button onclick="more.hidden = false">More</button><p id="more" hidden>More text</p>
     <script>Object.defineProperty(document, 'title', { get() {
@@ -148,6 +176,7 @@ beforeAll(async () => {
     if (request.url === '/away') {
       return void response.writeHead(302, { location: '/logout?moved' }).end()
     }
+    if (request.url === '/late') return void setTimeout(() => response.end('{}'), 700)
     response.statusCode = { '/gone': 404, '/broken': 500 }[request.url ?? ''] ?? 200
     response.setHeader('content-type', 'text/html; charset=utf-8')
     response.end(`<!doctype html>${NUXT}<body>${PAGES[request.url ?? ''] ?? ''}`)
@@ -182,6 +211,7 @@ test('where the mouse reaches a button is seen without using it', LIMIT, async (
 })
 
 describe.concurrent('on made-up pages', () => {
+  const skip = { skip: ['/logout'] }
   test('the page is shown as it is after the last step', LIMIT, async ({ expect }) => {
     const steps = [
       { click: { role: 'link', name: 'Next' } },
@@ -254,6 +284,56 @@ describe.concurrent('on made-up pages', () => {
     expect(stdout).not.toContain('/data')
   })
 
+  const env = { HOOK }
+  const inHook = { page: '/hooks', steps: [{ click: button('Hook') }, more] }
+  test('a secret address is hidden whole in everything printed', LIMIT, async ({ expect }) => {
+    const { status, stdout } = await replay(target, inHook, { env: ['HOOK'] }, env)
+    expect(status, stdout).toBe(0)
+    expect(stdout).toContain('The visitor is now on "[HOOK]".')
+    expect(stdout).toContain(`"POST" to "${target.url}[HOOK]"`)
+    expect(stdout).toContain(`"WebSocket" to "${target.url.replace('http', 'ws')}[HOOK]"`)
+    expect(stdout).toContain('sends "POST" to "[HOOK]"')
+    expect(stdout).toContain('"name": "Link" }  to "[HOOK]"')
+    expect(stdout).not.toContain('PRIVATE-PATH')
+  })
+
+  test('a secret address in the skip list is hidden whole', LIMIT, async ({ expect }) => {
+    const config = { env: ['HOOK'], skip: ['/hook/PRIVATE-PATH'] }
+    const { status, stdout } = await replay(target, inHook, config, env)
+    expect(status, stdout).toBe(2)
+    expect(stdout).toContain('It leads to [HOOK], which is in the skip list.')
+    expect(stdout).not.toContain('PRIVATE-PATH')
+  })
+
+  test('an answer that leads away after an expect is noticed', LIMIT, async ({ expect }) => {
+    const steps = [{ click: button('Send') }, more]
+    const { status, stdout } = await replay(target, { page: '/answer', steps }, skip)
+    expect(status, stdout).toBe(2)
+    expect(stdout).toContain('It leads to /logout, which is in the skip list.')
+  })
+
+  const large = { select: { label: 'Size' }, option: 'Large' }
+  test.for([
+    ['/option', large],
+    ['/group', large],
+    ['/scrolled', { click: button('Go') }],
+  ] as const)(
+    '%s: what came while it was disabled fails',
+    LIMIT,
+    async ([page, step], { expect }) => {
+      const { status, stdout } = await replay(target, { page, steps: [step, more] })
+      expect(status, stdout).toBe(2)
+      expect(stdout).toContain('It could already be seen before step 1')
+    },
+  )
+
+  test('an option that stays disabled is named', LIMIT, async ({ expect }) => {
+    const steps = [{ select: { label: 'Size' }, option: 'Never' }, more]
+    const { status, stdout } = await replay(target, { steps })
+    expect(status, stdout).toBe(2)
+    expect(stdout).toContain('This option is disabled.')
+  })
+
   test('a menu that opens under the mouse is the doing of a click', LIMIT, async ({ expect }) => {
     const steps = [{ click: button('Menu') }, more]
     const { status, stdout } = await replay(target, { page: '/bars', steps })
@@ -285,7 +365,6 @@ describe.concurrent('on made-up pages', () => {
     },
   )
 
-  const skip = { skip: ['/logout'] }
   test('a move to a skipped page is noticed after an expect', LIMIT, async ({ expect }) => {
     const steps = [{ click: button('Leave') }, { expect: { css: '#late' } }]
     const { status, stdout } = await replay(target, { page: '/drift', steps }, skip)

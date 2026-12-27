@@ -1,10 +1,11 @@
+import { cleanAddress } from '../runner/hide-env-values.js'
 import { readOperations } from './graphql.js'
 
 /** A request that may change data. */
 export interface Write {
   /** Such as `POST`, or `WebSocket`. */
   method: string
-  /** Without its query, which may hold a token. */
+  /** Without its query, which may hold a token, and without secret values. */
   address: string
   /** The name of the GraphQL operation, when the body says it. */
   operation?: string
@@ -27,10 +28,16 @@ const OVERRIDES = ['x-http-method-override', 'x-http-method', 'x-method-override
 const GRAPHQL_FIELDS = ['query', 'extensions', 'id', 'documentId', 'doc_id']
 const PLAIN_FIELDS = ['query', 'operationName', 'variables', 'extensions']
 
-/** Returns nothing only for a request that clearly reads. */
-export function findWrite({ method, url, headers, body }: SentRequest): Write | undefined {
-  const { origin, pathname, searchParams } = new URL(url)
-  const address = origin + pathname
+/**
+ * Returns nothing only for a request that clearly reads. `secrets` are the names of the variables
+ * whose values are hidden in the address.
+ */
+export function findWrite(
+  { method, url, headers, body }: SentRequest,
+  secrets: readonly string[],
+): Write | undefined {
+  const { searchParams } = new URL(url)
+  const address = cleanAddress(url, secrets)
   const override = OVERRIDES.flatMap((name) => headers[name])
     .map((value) => value?.trim().toUpperCase())
     .find((value) => value && !READS.includes(value))

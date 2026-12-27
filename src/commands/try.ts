@@ -9,12 +9,7 @@ import type { Scenario, Step } from '../config/scenario.js'
 import { markProcessesOfThisRun } from '../machine/leftovers.js'
 import { isSkipped, pageKey } from '../pages/plan.js'
 import { exitCodeFor } from '../results/result.js'
-import {
-  cleanAddress,
-  cleanMessage,
-  hideEnvValues,
-  secretNames,
-} from '../runner/hide-env-values.js'
+import { cleanMessage, hideEnvValues, secretNames } from '../runner/hide-env-values.js'
 import { chromium } from '../tools/chromium.js'
 import { readPaths } from './arguments.js'
 import { type Command, UsageError } from './command.js'
@@ -53,11 +48,12 @@ export const tryCommand: Command = {
     markProcessesOfThisRun()
     console.log(`${describeReach(config)}\n`)
     if (scenario) return replayOnce(config, scenario)
+    const secrets = secretNames(config)
     const seen = await withGuardedPage(config, async (tab): Promise<Sight> => {
       const opened = await tab.open(path)
       const scrolled = await scrollToEnd(tab.page, () => tab.settle(), MOST_SCREENS)
       await scrollToTop(tab.page)
-      return { ...opened, scrolled, controls: await listControls(tab.page) }
+      return { ...opened, scrolled, controls: await listControls(tab.page, secrets) }
     })
     console.log(new Printer(config).page(path, seen).join('\n'))
     return exitCodeOf(seen)
@@ -67,9 +63,10 @@ export const tryCommand: Command = {
 /** Prints each step as soon as it is done, so that they are there even if the page breaks later. */
 async function replayOnce(config: Config, scenario: Scenario): Promise<number> {
   const printer = new Printer(config)
+  const secrets = secretNames(config)
   let worked = false
   const seen = await withGuardedPage(config, async (tab): Promise<Sight> => {
-    const takeRequests = followRequests(tab.page, secretNames(config))
+    const takeRequests = followRequests(tab.page, secrets)
     const opened = await tab.open(scenario.page)
     console.log(`${printer.opened(scenario.page, opened).join('\n')}\n`)
     takeRequests()
@@ -78,14 +75,16 @@ async function replayOnce(config: Config, scenario: Scenario): Promise<number> {
     )
     const pathNow = () => new URL(tab.page.url()).pathname
     let pathname: string
+    let shown: string
     let controls: PageControls
     // The last step can still lead away, and then the new page is the one to show. A failed step has
     // said so already.
     do {
       pathname = pathNow()
-      controls = await listControls(tab.page)
+      shown = tab.shown()
+      controls = await listControls(tab.page, secrets)
     } while (worked && ((await tab.check('The last step')) || pathNow() !== pathname))
-    return { ...opened, pathname, controls }
+    return { ...opened, pathname, shown, controls }
   })
   console.log(printer.afterSteps(seen, worked).join('\n'))
   return worked ? exitCodeOf(seen) : exitCodeFor('invalid')
@@ -135,10 +134,10 @@ class Printer {
     this.#secrets = secretNames(config)
   }
 
-  opened(path: string, { pathname, isReady }: OpenedPage, title?: string): string[] {
+  opened(path: string, { pathname, shown, isReady }: OpenedPage, title?: string): string[] {
     const moved = pageKey(pathname) !== pageKey(path.replace(/\?.*/s, ''))
     const lines = [
-      `Opened ${this.#quote(path)}${moved ? `, which led to ${this.#quote(pathname)}` : ''}.${this.#title(title)}`,
+      `Opened ${this.#quote(path)}${moved ? `, which led to ${this.#quote(shown)}` : ''}.${this.#title(title)}`,
       DATA_NOTE,
     ]
     if (!isReady) {
@@ -170,8 +169,8 @@ class Printer {
   afterSteps(seen: Guarded<Sight>, worked: boolean): string[] {
     return [
       '',
-      ...this.#guarded(seen, ({ pathname, controls }) => [
-        `${worked ? 'Every step worked.' : 'No step after this one was tried.'} The visitor is now on ${this.#quote(pathname)}.${this.#title(controls.title)}`,
+      ...this.#guarded(seen, ({ shown, controls }) => [
+        `${worked ? 'Every step worked.' : 'No step after this one was tried.'} The visitor is now on ${this.#quote(shown)}.${this.#title(controls.title)}`,
         ...this.#controls(controls),
       ]),
     ]
@@ -291,7 +290,7 @@ class Printer {
   #write({ method, address, kind, operation }: Write): string {
     const graphql = [kind && `a GraphQL ${kind}`, operation && this.#quote(operation)]
     const what = graphql.filter(Boolean).join(' ')
-    return `${this.#quote(method)} to ${this.#quote(cleanAddress(address, this.#secrets))}${what && `, ${what}`}`
+    return `${this.#quote(method)} to ${this.#quote(address)}${what && `, ${what}`}`
   }
 
   /**

@@ -86,12 +86,14 @@ export function collectControls(): {
     }
     return steps.join(' > ')
   }
-  /** Reads what is written there, because a link in an SVG has no plain `href`. It may be invalid. */
+  /**
+   * Reads what is written there, because a link in an SVG has no plain `href`. It may be invalid. Not
+   * cut here, because secret values are only recognised in a whole address.
+   */
   const addressOf = (written: string) => {
-    if (!URL.canParse(written, document.baseURI)) return written.replace(/[?#].*/s, '')
-    const { origin, pathname, protocol } = new URL(written, document.baseURI)
-    if (!/^https?:$/.test(protocol)) return protocol
-    return origin === new URL(document.baseURI).origin ? pathname : origin + pathname
+    if (!URL.canParse(written, document.baseURI)) return written
+    const { href, protocol } = new URL(written, document.baseURI)
+    return /^https?:$/.test(protocol) ? href : protocol
   }
 
   const forms = all('form')

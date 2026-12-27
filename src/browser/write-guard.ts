@@ -1,5 +1,6 @@
 import type { Browser, BrowserContext, Request } from 'playwright-core'
 import type { GateWatch } from '../checks/browser-memory/gate.js'
+import { cleanAddress } from '../runner/hide-env-values.js'
 import { reportWhenLeaving } from './leaving.js'
 import { findWrite, type SentRequest, type Write } from './writes.js'
 
@@ -32,8 +33,14 @@ const REPORT_ADDRESS = 'http://nuxt-audit-kit.localhost/'
 export class WriteGuard implements GateWatch {
   readonly #blocked: Notes = new Map()
   readonly #sent: Notes = new Map()
+  readonly #secrets: readonly string[]
 
   readonly policy = `connect-src http: https: data: blob:; report-uri ${REPORT_ADDRESS}`
+
+  /** `secrets` are the names of the variables whose values are hidden in the addresses. */
+  constructor(secrets: readonly string[]) {
+    this.#secrets = secrets
+  }
 
   /** Each write once, with how often it was tried. */
   get blocked(): readonly { write: Write; count: number }[] {
@@ -53,7 +60,7 @@ export class WriteGuard implements GateWatch {
       this.#noteReport(request.body)
       return true
     }
-    const write = findWrite(request)
+    const write = findWrite(request, this.#secrets)
     if (write) this.#note(write)
     return write !== undefined
   }
@@ -70,7 +77,7 @@ export class WriteGuard implements GateWatch {
     await context.routeWebSocket(
       () => true,
       (socket) => {
-        this.#note({ method: 'WebSocket', address: withoutQuery(socket.url()) })
+        this.#note({ method: 'WebSocket', address: cleanAddress(socket.url(), this.#secrets) })
         void socket.close({ code: 1001 })
       },
     )
@@ -88,7 +95,7 @@ export class WriteGuard implements GateWatch {
     context.on('request', (request) => {
       // Over plain HTTP the gate looks at the new address, and still stops it.
       if (!request.redirectedFrom() || !request.url().startsWith('https:')) return
-      const write = findWrite(contentOf(request))
+      const write = findWrite(contentOf(request), this.#secrets)
       if (write) this.#note(write, this.#sent)
     })
     return context
@@ -107,7 +114,10 @@ export class WriteGuard implements GateWatch {
       const report = JSON.parse(String(body))
       const socket = report['csp-report']?.['blocked-uri']
       const { method, url } = socket ? { method: 'WebSocket', url: socket } : report
-      this.#note({ method: String(method).slice(0, 20), address: withoutQuery(String(url)) })
+      this.#note({
+        method: String(method).slice(0, 20),
+        address: cleanAddress(String(url), this.#secrets),
+      })
     } catch {
       this.#note({ method: 'POST', address: 'an address that the page kept to itself' })
     }
@@ -121,8 +131,4 @@ function contentOf(request: Request): SentRequest {
     headers: request.headers(),
     body: request.postDataBuffer(),
   }
-}
-
-function withoutQuery(address: string): string {
-  return address.replace(/[?#].*/s, '')
 }

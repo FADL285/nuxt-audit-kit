@@ -39,7 +39,8 @@ export async function replay(
     try {
       if ('expect' in step) {
         await waitFor(tab.page, step)
-        // What the step before it started can also lead away later.
+        // The answer to a request that is still open can lead away.
+        await tab.settle()
         await tab.check('It')
       } else {
         // In a new document, the element has to be waited for again.
@@ -120,19 +121,31 @@ async function waitUntilUsable(tab: GuardedTab, step: Action): Promise<void> {
   if ('scroll' in step) await tab.settle()
   else if ('click' in step) {
     await field(step.click, (element) => element.isEnabled())
-    await use(page, step.click, waitUntilReachable)
+    // Scrolling to it can disable it for a moment.
+    await use(page, step.click, (element) => waitUntilReachable(element, () => element.isEnabled()))
   } else if ('hover' in step) await use(page, step.hover, waitUntilReachable)
   else if ('fill' in step) await field(step.fill, (element) => element.isEditable())
   else if ('select' in step) {
     await field(step.select, (element) => element.isEnabled())
     const options = locate(page, step.select).locator('option')
-    const isThere = async () => {
-      const labels = await options.evaluateAll((all) =>
-        (all as unknown as { label: string }[]).map(({ label }) => label),
+    let isThere = false
+    const isUsable = async () => {
+      const all = await options.evaluateAll((elements) =>
+        (elements as unknown as { label: string; matches(css: string): boolean }[]).map(
+          // This is also true when its group or the whole select box is disabled.
+          (option) => ({
+            label: option.label,
+            isDisabled: option.matches(':disabled, select:disabled *'),
+          }),
+        ),
       )
-      return labels.some((label) => label.replace(/\s+/g, ' ').trim() === step.option)
+      const found = all.filter(({ label }) => label.replace(/\s+/g, ' ').trim() === step.option)
+      isThere = found.length > 0
+      return found.some(({ isDisabled }) => !isDisabled)
     }
-    if (!(await until(isThere))) throw new Error('It has no option with this text.')
+    if (!(await until(isUsable))) {
+      throw new Error(isThere ? 'This option is disabled.' : 'It has no option with this text.')
+    }
   } else if (step.on) await field(step.on, (element) => element.isEnabled())
 }
 
@@ -140,7 +153,7 @@ async function waitUntilUsable(tab: GuardedTab, step: Action): Promise<void> {
  * Waits until the mouse can reach it and it doesn't move any more. When that can't be seen in time,
  * the step is still tried, because Playwright can use some elements that this doesn't understand.
  */
-async function waitUntilReachable(element: Locator): Promise<void> {
+async function waitUntilReachable(element: Locator, isUsable = async () => true): Promise<void> {
   await element.waitFor()
   await element.scrollIntoViewIfNeeded()
   let attempt = 0
@@ -149,7 +162,7 @@ async function waitUntilReachable(element: Locator): Promise<void> {
     const place = await element.evaluate(reachablePlace, attempt++)
     const same = place !== '' && place === last
     last = place
-    return same
+    return same && (await isUsable())
   }
   await until(isStill)
 }

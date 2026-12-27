@@ -6,24 +6,24 @@ const ADDRESS = 'https://api.test/graphql'
 function send(content: unknown, options: { url?: string; headers?: Record<string, string> } = {}) {
   const body = typeof content === 'string' ? content : JSON.stringify(content)
   const { url = ADDRESS, headers = {} } = options
-  return findWrite({ method: 'POST', url, headers, body: Buffer.from(body) })
+  return findWrite({ method: 'POST', url, headers, body: Buffer.from(body) }, [])
 }
 
 test.each(['GET', 'HEAD', 'OPTIONS'])('%s only reads', (method) => {
-  expect(findWrite({ method, url: ADDRESS, headers: {}, body: null })).toBeUndefined()
+  expect(findWrite({ method, url: ADDRESS, headers: {}, body: null }, [])).toBeUndefined()
 })
 
 test.each(['POST', 'PUT', 'PATCH', 'DELETE', 'PROPFIND', 'QUERY'])('%s may write', (method) => {
-  const write = findWrite({ method, url: `${ADDRESS}?token=S#S`, headers: {}, body: null })
+  const write = findWrite({ method, url: `${ADDRESS}?token=S#S`, headers: {}, body: null }, [])
   expect(write).toEqual({ method, address: ADDRESS })
 })
 
 test('a header that replaces the method counts, also on a GET', () => {
   const sent = { url: ADDRESS, body: null }
   const headers = { 'x-http-method-override': 'delete' }
-  expect(findWrite({ ...sent, method: 'GET', headers })?.method).toBe('GET as DELETE')
+  expect(findWrite({ ...sent, method: 'GET', headers }, [])?.method).toBe('GET as DELETE')
   const harmless = { 'x-http-method-override': 'GET' }
-  expect(findWrite({ ...sent, method: 'GET', headers: harmless })).toBeUndefined()
+  expect(findWrite({ ...sent, method: 'GET', headers: harmless }, [])).toBeUndefined()
 })
 
 test.each([
@@ -121,9 +121,9 @@ test.each([
 
 test('a body that is missing or not text is a write', () => {
   const sent = { method: 'POST', url: ADDRESS, headers: {} }
-  expect(findWrite({ ...sent, body: null })).toBeDefined()
+  expect(findWrite({ ...sent, body: null }, [])).toBeDefined()
   const broken = Buffer.concat([Buffer.from('{"query":"{ a }","variables":"'), Buffer.from([0xff])])
-  expect(findWrite({ ...sent, body: Buffer.concat([broken, Buffer.from('"}')]) })).toBeDefined()
+  expect(findWrite({ ...sent, body: Buffer.concat([broken, Buffer.from('"}')]) }, [])).toBeDefined()
 })
 
 test('an address that can replace the body makes a query a write', () => {

@@ -1,4 +1,5 @@
 import type { Page } from 'playwright-core'
+import { cleanPath } from '../runner/hide-env-values.js'
 import { collectControls, type FoundControl, type FoundForm } from './collect-controls.js'
 import { type Find, locate } from './find.js'
 
@@ -40,18 +41,34 @@ interface Snapshot {
   [state: string]: unknown
 }
 
-export async function listControls(page: Page): Promise<PageControls> {
-  const { found, ...about } = await page.evaluate(collectControls)
+/** `secrets` are the names of the variables whose values are hidden in the addresses. */
+export async function listControls(page: Page, secrets: readonly string[]): Promise<PageControls> {
+  const { found, forms, title, frames } = await page.evaluate(collectControls)
+  const { origin } = new URL(page.url())
+  const shown = (address: string) => cleanPath(address, origin, secrets)
   // Links are the least useful ones here, so they are the first to be left out.
   const ordered = [...found.filter(({ to }) => !to), ...found.filter(({ to }) => to)]
   const controls: Control[] = []
   let hidden = 0
   for (const control of ordered.slice(0, MOST_CONTROLS)) {
     const described = await describe(page, control)
-    if (described) controls.push(described)
-    else hidden++
+    if (described) {
+      const { to } = described
+      controls.push({ ...described, ...(to !== undefined && { to: shown(to) }) })
+    } else hidden++
   }
-  return { ...about, controls, hidden, left: Math.max(0, ordered.length - MOST_CONTROLS) }
+  const shownForms = forms.map(({ css, sends }) => ({
+    css,
+    ...(sends && { sends: { ...sends, to: shown(sends.to) } }),
+  }))
+  return {
+    title,
+    frames,
+    forms: shownForms,
+    controls,
+    hidden,
+    left: Math.max(0, ordered.length - MOST_CONTROLS),
+  }
 }
 
 /** Returns nothing for a control that can't be seen, or that has gone in the meantime. */

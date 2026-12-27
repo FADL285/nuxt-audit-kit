@@ -56,11 +56,7 @@ export function reportWhenLeaving(reportAddress: string): void {
     if (!URL.canParse(String(address), page.document?.baseURI)) return false
     const url = new URL(String(address), page.document?.baseURI)
     if (url.protocol !== 'https:') return false
-    sendBeacon.call(
-      navigator,
-      reportAddress,
-      JSON.stringify({ method, url: url.origin + url.pathname }),
-    )
+    sendBeacon.call(navigator, reportAddress, JSON.stringify({ method, url: url.href }))
     return true
   }
 
