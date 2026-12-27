@@ -569,8 +569,9 @@ describe.skipIf(!existsSync(SAMPLE_APP) && !process.env.CI)('on the sample app',
       timeout: MINUTES,
     }, async ({ expect }) => {
       const front = await startFront(app.url, {
-        script: "setInterval(() => fetch('/poll?token=secret'), 60)",
-        answer: (path) => path === '/poll' && 204,
+        // The first one starts at once and they overlap, so a slow machine leaves no moment without one.
+        script: "const ask = () => fetch('/poll?token=secret'); ask(); setInterval(ask, 200)",
+        answer: async (path) => path === '/poll' && sleep(700, 204 as const),
       })
       const check = await audit({ ...short, url: front.url })
       expect(check.result, check.reason).toBe('invalid')
