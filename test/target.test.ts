@@ -210,20 +210,15 @@ describe('starting the built app', () => {
     expect(shown).not.toMatch(/db:|made-up|password|p-name/)
   })
 
-  test('an address that the app prints as it ends is shown without its query', async () => {
-    const whole = await runApp({ mode: 'prints an address' })
-    expect(whole.check()?.reasons[0]).toContain(
-      'It said: Error: [GET] "https://api.test/items": 500 Server Error',
-    )
-    const nested = await runApp({ mode: 'prints an address in an address' })
-    expect(nested.check()?.reasons[0]).toContain(
-      'It said: Error: [GET] "https://api.test/x" refused me@c.test',
-    )
-    const cut = await runApp({ mode: 'prints the end of an address' })
-    expect(cut.check()?.reasons[0]).toContain('It said: …')
-    for (const { stdout, stderr, summary } of [whole, nested, cut]) {
-      expect(stdout + stderr + JSON.stringify(summary())).not.toMatch(/made-up|name&/)
-    }
+  test.each([
+    ['an address', 'It said: Error: [GET] "https://api.test/items": 500 Server Error'],
+    ['an address in an address', 'It said: Error: [GET] "https://api.test/x" refused me@c.test'],
+    ['the end of an address', 'It said: …'],
+  ])('%s that the app prints as it ends is shown without its query', async (what, said) => {
+    const result = await runApp({ mode: `prints ${what}` })
+    expect(result.check()?.reasons[0]).toContain(said)
+    const shown = result.stdout + result.stderr + JSON.stringify(result.summary())
+    expect(shown).not.toMatch(/made-up|name&/)
   })
 
   describe('when another program takes the port first', () => {
