@@ -1,7 +1,7 @@
 import { setTimeout as sleep } from 'node:timers/promises'
 import type { Browser, Page, Request } from 'playwright-core'
 import { type Gate, openGate } from '../checks/browser-memory/gate.js'
-import { connectToRouter, look } from '../checks/browser-memory/in-page.js'
+import { connectToRouter, isNewDocument, look } from '../checks/browser-memory/in-page.js'
 import { launch } from '../checks/browser-memory/index.js'
 import type { Config } from '../config/load.js'
 import { TargetStarter } from '../target/start.js'
@@ -93,6 +93,7 @@ export class GuardedTab {
   readonly #open = new Set<Request>()
   #lastRequestAt = 0
   #patienceMs = LONGEST_SETTLE_MS
+  #isReady = false
 
   constructor(page: Page, origin: string) {
     this.page = page
@@ -119,13 +120,36 @@ export class GuardedTab {
     const status = response?.status() ?? 0
     if (status !== 200) throw new Error(`${path} answered with status ${status}.`)
 
-    const isReady = await this.#waitForApp()
+    this.#isReady = await this.#waitForApp()
     await this.settle()
-    const { origin, pathname } = new URL(this.page.url())
-    if (origin !== this.#origin) throw new Error(`${path} leads to another site, ${origin}.`)
+    const { pathname } = await this.#address(path)
+    return { pathname, isReady: this.#isReady }
+  }
+
+  /**
+   * Waits for what a step brought in, and returns the address that the visitor is at now. Throws when
+   * the step led out of the app or to its error page.
+   */
+  async afterStep(): Promise<URL> {
+    await this.settle()
+    // Another document, such as after a plain link, has to start the app again.
+    if (this.#isReady && (await this.page.evaluate(isNewDocument))) {
+      await this.#waitForApp()
+      await this.settle()
+    }
+    return this.#address('It')
+  }
+
+  async #address(what: string): Promise<URL> {
+    const url = new URL(this.page.url())
+    if (url.protocol === 'chrome-error:')
+      throw new Error(`${what} leads to a page that didn't open.`)
+    if (url.origin !== this.#origin) {
+      throw new Error(`${what} leads to another site, ${url.origin}.`)
+    }
     const { error } = await this.page.evaluate(look)
-    if (error !== null) throw new Error(`${path} showed the error page: ${error}`)
-    return { pathname, isReady }
+    if (error !== null) throw new Error(`${what} showed the error page: ${error}`)
+    return url
   }
 
   /** Waits until no request has been open for a moment. Returns false for a page that never rests. */
@@ -161,7 +185,7 @@ export interface OpenedPage {
 }
 
 /** Playwright adds its own call log below the first line. */
-function messageOf(error: unknown): string {
+export function messageOf(error: unknown): string {
   const [line = ''] = String(error instanceof Error ? error.message : error).split('\n')
   return line.replace(/^\w+\.\w+: /, '')
 }

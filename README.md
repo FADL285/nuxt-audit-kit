@@ -109,6 +109,14 @@ nuxt-audit-kit try nuxt-audit-kit.json /en/contact
 
 Requests from the browser that may change data are blocked and named, so `try` doesn't send a form or place an order. [How it works](docs/how-it-works.md#what-try-blocks) says what counts as one, and what the kit can't see. The exit code is 0 when the page was shown and 2 when it wasn't, or when a write got out.
 
+`try` also replays a scenario: steps that you write in the config, such as opening a menu and closing it again.
+
+```sh
+nuxt-audit-kit try nuxt-audit-kit.json open-menu
+```
+
+It prints each step, the requests that it caused, and the page after the last step or after the one that failed. The exit code is 0 when every step worked, and 2 when one failed or a write got out. [The config guide](docs/config-guide.md#8-write-scenarios-if-the-developer-wants-them) says how to write one. The checks don't measure scenarios yet.
+
 ## Read the result
 
 | Result    | Meaning                                                          | What to do                                                                     |

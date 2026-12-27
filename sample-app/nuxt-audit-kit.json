@@ -80,6 +80,41 @@
     }
   ],
   "skip": [],
+  "scenarios": [
+    {
+      "name": "menu",
+      "page": "/en/actions",
+      "steps": [
+        { "click": { "role": "button", "name": "Menu" } },
+        { "expect": { "role": "link", "name": "Shipping costs" } },
+        { "press": "Escape" },
+        { "expect": { "role": "link", "name": "Shipping costs" }, "hidden": true }
+      ]
+    },
+    {
+      "name": "hint",
+      "page": "/en/actions",
+      "steps": [
+        { "hover": { "testId": "hint" } },
+        { "expect": { "testId": "hint" }, "text": "a hint appears" }
+      ]
+    },
+    {
+      "name": "form",
+      "page": "/en/actions",
+      "steps": [
+        { "fill": { "label": "Name" }, "value": "Test visitor" },
+        { "expect": { "testId": "summary" }, "text": "Test visitor asks" },
+        { "select": { "role": "combobox", "name": "Topic" }, "option": "Delivery" },
+        { "expect": { "testId": "summary" }, "text": "about: Delivery" }
+      ]
+    },
+    {
+      "name": "long-list",
+      "page": "/en/endless",
+      "steps": [{ "scroll": 3 }, { "expect": { "css": "li:nth-child(41)" } }]
+    }
+  ],
   "noFreshPages": false,
   "env": ["NUXT_PUBLIC_SAMPLE_MODE"],
   "allowedHosts": {

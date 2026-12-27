@@ -41,6 +41,11 @@ export function connectToRouter(): boolean {
   return true
 }
 
+/** True until `connectToRouter` has reached the app in this document. */
+export function isNewDocument(): boolean {
+  return (globalThis as unknown as PageWindow).__nuxtAuditKitPending === undefined
+}
+
 /** Changes page and comes back when Nuxt shows the new page, or its error page. */
 export async function changePage(path: string): Promise<void> {
   const page = globalThis as unknown as PageWindow

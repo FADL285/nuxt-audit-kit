@@ -3,6 +3,7 @@
 // what is measured on them stay the same.
 const isMenuOpen = ref(false)
 const isNoteOpen = ref(false)
+const isHintOpen = ref(false)
 const form = reactive({ name: '', email: '', topic: 'Order', message: '', agreed: false })
 const answer = ref('')
 
@@ -15,7 +16,7 @@ async function send() {
 <template>
   <main :data-page="$route.path">
     <h1>Things to do</h1>
-    <button type="button" :aria-expanded="isMenuOpen" @click="isMenuOpen = !isMenuOpen">Menu</button>
+    <button type="button" :aria-expanded="isMenuOpen" @click="isMenuOpen = !isMenuOpen" @keydown.esc="isMenuOpen = false">Menu</button>
     <ul v-show="isMenuOpen">
       <li><NuxtLink to="/en/shipping">Shipping costs</NuxtLink></li>
       <li><NuxtLink to="/en/faq">Questions</NuxtLink></li>
@@ -27,6 +28,10 @@ async function send() {
     </button>
     <div style="cursor: pointer" @click="isNoteOpen = true">Read the note</div>
     <p v-if="isNoteOpen">The note is open.</p>
+
+    <p data-testid="hint" @mouseenter="isHintOpen = true" @mouseleave="isHintOpen = false">
+      Move the mouse here<span v-if="isHintOpen">, and a hint appears</span>
+    </p>
 
     <form @submit.prevent="send">
       <label>Name <input v-model="form.name" name="name" required ></label>
@@ -43,6 +48,7 @@ async function send() {
       <label><input v-model="form.agreed" name="agreed" type="checkbox" > I agree</label>
       <button type="submit">Send</button>
     </form>
+    <p data-testid="summary">{{ form.name || 'Nobody' }} asks about: {{ form.topic }}</p>
     <p v-if="answer" role="status">{{ answer }}</p>
   </main>
 </template>
