@@ -89,6 +89,8 @@ This is a safety net with holes. **The kit can't watch or block these connection
 
 It covers `fetch`, XHR, forms, `sendBeacon`, link pings, popups, frames and workers, also while a page is being left. Service workers are turned off. So are shared workers, `fetchLater`, `WebSocketStream` and WebTransport, because their requests can't be seen. An app that needs one of them may behave differently. The browser's HTTP cache is off too.
 
+A tool that a page offers through WebMCP runs in the page like its other scripts, so the same rules hold for it. What the tool says about itself, such as that it only reads, changes nothing. A blocked tool can still answer that it worked, so read the list of blocked requests too. When a tool leads to the app's error page, to another site or to a page in `skip`, `try` says so and doesn't list that page.
+
 The kit can't see these:
 
 - **A write by the app's own server.** If opening a page changes something on the server, `try` does that too. Put such a page in `skip`.
