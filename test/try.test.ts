@@ -1,5 +1,6 @@
 import { existsSync, writeFileSync } from 'node:fs'
 import http from 'node:http'
+import https from 'node:https'
 import type { AddressInfo } from 'node:net'
 import { homedir } from 'node:os'
 import { fileURLToPath } from 'node:url'
@@ -7,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import { listControls } from '../src/browser/controls.js'
 import { locate } from '../src/browser/find.js'
 import { loadConfig } from '../src/config/load.js'
-import { runCommand, tempFolder } from './stand-ins.js'
+import { makeCertificate, runCommand, tempFolder } from './stand-ins.js'
 
 const CLI = fileURLToPath(new URL('../dist/cli.js', import.meta.url))
 /** The built one, because only the built kit can start an app. */
@@ -63,6 +64,7 @@ const PAGES: Record<string, string> = {
     <a href="http://[">Broken</a><a href="mailto:ada@shop.test">Mail</a><a href="near">Near</a>
     <form action="http://["><input name="id" aria-label="One"></form>
     <form method="post"><input aria-label="Two"></form>`,
+  '/roles': '<a role="button">Open</a><a href="">Again</a>',
   '/long': '<div style="height: 2500px">Long</div>',
   '/slow': '<div style="height: 2500px">Long</div><script>fetch("/hangs")</script>',
   '/part': `<style>body { margin: 0 }</style>
@@ -165,6 +167,34 @@ describe('on made-up pages', () => {
     expect(stdout).toContain('"Near" }  to "/base/near"')
     expect(stdout).toContain('sends "GET" to "http://["')
     expect(stdout).toContain('sends "POST" to "/links"')
+  })
+
+  test('only a link that leads somewhere is listed as one', LIMIT, async ({ expect }) => {
+    const { stdout } = await tryPage('/roles', { url })
+    expect(stdout).toContain('Controls:\n  { "role": "button", "name": "Open" }\n')
+    expect(stdout).toContain('Links:\n  { "role": "link", "name": "Again" }  to "/roles"\n')
+  })
+
+  test('a write that got out is named, and nothing says otherwise', LIMIT, async ({ expect }) => {
+    const server = https.createServer(
+      makeCertificate(tempFolder(afterAll)),
+      (request, response) => {
+        if (request.url === '/graphql') {
+          return void response.writeHead(307, { location: '/buy?query=mutation%7Ba%7D' }).end()
+        }
+        response.setHeader('content-type', 'text/html')
+        response.end(`<!doctype html>${NUXT}<body><script>
+        fetch('/graphql', { method: 'POST', body: '{"query":"{ a }"}' })</script>`)
+      },
+    )
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    const secure = `https://localhost:${(server.address() as AddressInfo).port}`
+    const { status, stdout } = await tryPage('/', { url: secure })
+    server.close()
+    expect(status, stdout).toBe(2)
+    expect(stdout).toContain(`over HTTPS:\n  "POST" to "${secure}/buy"`)
+    expect(stdout).not.toContain('made no request')
+    expect(stdout).not.toContain('Blocked, because')
   })
 
   test.for([

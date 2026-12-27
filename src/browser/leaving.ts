@@ -12,7 +12,7 @@ export function reportWhenLeaving(reportAddress: string): void {
     isTrusted: boolean
     composedPath(): {
       getAttribute?(name: string): string | null
-      removeAttribute(name: string): void
+      setAttribute(name: string, value: string): void
     }[]
   }
   interface Scope {
@@ -52,6 +52,8 @@ export function reportWhenLeaving(reportAddress: string): void {
 
   const isStopped = (method: string, address: unknown) => {
     if (!page[isLeaving]?.() || /^(GET|HEAD|OPTIONS)$/i.test(method)) return false
+    // The browser doesn't send anything to a broken address.
+    if (!URL.canParse(String(address), page.document?.baseURI)) return false
     const url = new URL(String(address), page.document?.baseURI)
     if (url.protocol !== 'https:') return false
     sendBeacon.call(
@@ -74,15 +76,18 @@ export function reportWhenLeaving(reportAddress: string): void {
     }
     return send(input, init)
   }
-  // The browser sends a link's pings itself, so the link loses them before it acts on the click.
+  // The browser sends a link's pings itself, so the link loses the stopped ones before it acts.
   page.addEventListener(
     'click',
     (event) => {
       for (const element of event.composedPath()) {
-        const pings = element.getAttribute?.('ping')?.split(/\s+/).filter(Boolean) ?? []
-        if (pings.map((ping) => isStopped('POST', ping)).includes(true)) {
-          element.removeAttribute('ping')
-        }
+        const pings =
+          element
+            .getAttribute?.('ping')
+            ?.split(/[\t\n\f\r ]+/)
+            .filter(Boolean) ?? []
+        const kept = pings.filter((ping) => !isStopped('POST', ping))
+        if (kept.length < pings.length) element.setAttribute('ping', kept.join(' '))
       }
     },
     true,

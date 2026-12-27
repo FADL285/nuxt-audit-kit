@@ -88,7 +88,13 @@ class Printer {
     const lines = value
       ? this.#sight(path, value)
       : [`It didn't work: ${this.#quote(cleanMessage(problem ?? '', this.#secrets))}`, DATA_NOTE]
-    lines.push('', ...this.#writes(blockedWrites))
+    lines.push('')
+    if (blockedWrites.length > 0) {
+      lines.push('Blocked, because it may write:')
+      lines.push(...blockedWrites.map((blocked) => this.#counted(blocked)))
+    } else if (sentWrites.length === 0) {
+      lines.push('The page made no request that may write.')
+    }
     if (sentWrites.length > 0) {
       lines.push('NOT blocked, because an allowed query was redirected there over HTTPS:')
       lines.push(...sentWrites.map((sent) => this.#counted(sent)))
@@ -161,11 +167,6 @@ class Printer {
       ([key, value]) => `"${key}": ${this.#quote(value, true)}`,
     )
     return `{ ${parts.join(', ')} }`
-  }
-
-  #writes(blocked: Guarded<Sight>['blockedWrites']): string[] {
-    if (blocked.length === 0) return ['The page made no request that may write.']
-    return ['Blocked, because it may write:', ...blocked.map((entry) => this.#counted(entry))]
   }
 
   #counted({ write, count }: Guarded<Sight>['blockedWrites'][number]): string {

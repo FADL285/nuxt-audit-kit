@@ -121,7 +121,8 @@ export function collectControls(): {
           : null,
       ...(expanded !== null && { isExpanded: expanded === 'true' }),
       ...(form !== -1 && { form }),
-      ...(tag === 'a' && { to: addressOf(element.getAttribute('href') ?? '') }),
+      ...(tag === 'a' &&
+        element.hasAttribute('href') && { to: addressOf(element.getAttribute('href') ?? '') }),
       ...(tag === 'select' && {
         choices: Array.from(options ?? []).map(({ label }) => label),
       }),

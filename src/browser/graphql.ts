@@ -18,7 +18,7 @@ const DEEPEST_SELECTION = 200
 
 /**
  * The operations in a GraphQL document. Returns nothing for a text that isn't one, so that a
- * doubtful one is never taken for a query. Only what is inside arguments isn't checked.
+ * doubtful one is never taken for a query. Of arguments, only the start and the brackets are checked.
  */
 export function readOperations(document: string): Operation[] | undefined {
   const tokens = tokenize(document)
@@ -56,7 +56,7 @@ class Reader {
         } else if (OPERATIONS.includes(type)) {
           const name = this.#isName() ? this.#name() : undefined
           found.push({ type: type as Operation['type'], name })
-          this.#arguments()
+          this.#arguments('$')
         } else {
           throw new NotGraphql()
         }
@@ -97,9 +97,13 @@ class Reader {
     }
   }
 
-  /** Also the variables of an operation. Only its brackets have to fit. */
-  #arguments(): void {
+  /** The variables of an operation start with `$`. After the first name, only brackets have to fit. */
+  #arguments(sign: '$' | '' = ''): void {
     if (this.#peek() !== '(') return
+    const [, ...start] = this.#tokens.slice(this.#next, this.#next + (sign ? 4 : 3))
+    if (!/^[_A-Za-z]\w*:$/.test(start.join('').slice(sign.length)) || (sign && start[0] !== sign)) {
+      throw new NotGraphql()
+    }
     const open: string[] = []
     do {
       const token = this.#tokens[this.#next++]

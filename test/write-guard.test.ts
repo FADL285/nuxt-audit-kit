@@ -1,16 +1,13 @@
-import { execFileSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
 import http from 'node:http'
 import http2 from 'node:http2'
 import type { AddressInfo } from 'node:net'
-import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import type { Browser } from 'playwright-core'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import { GUARDED_BROWSER, WriteGuard } from '../src/browser/write-guard.js'
 import { openGate } from '../src/checks/browser-memory/gate.js'
 import { launch } from '../src/checks/browser-memory/index.js'
-import { tempFolder } from './stand-ins.js'
+import { makeCertificate, tempFolder } from './stand-ins.js'
 
 const SCRIPTS: Record<string, string> = {
   '/worker.js': `
@@ -43,13 +40,7 @@ async function startRecorder(secure: boolean, policy?: string) {
   }
   let server: http.Server
   if (secure) {
-    const folder = tempFolder(afterAll)
-    const [key, cert] = [join(folder, 'key.pem'), join(folder, 'cert.pem')]
-    const made = ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2']
-    execFileSync('openssl', [...made, '-subj', '/CN=localhost', '-keyout', key, '-out', cert], {
-      stdio: 'ignore',
-    })
-    const options = { key: readFileSync(key), cert: readFileSync(cert), allowHTTP1: true }
+    const options = { ...makeCertificate(tempFolder(afterAll)), allowHTTP1: true }
     server = http2.createSecureServer(options, answer as never) as never
   } else {
     server = http.createServer(answer)
@@ -84,11 +75,14 @@ beforeAll(async () => {
   }
 })
 
-/** Runs a script in a page behind the guard, and says what was blocked and what arrived. */
-async function attempt(script: string, server: Server, waitMs = 600) {
+/**
+ * Runs a script in a page behind the guard, and says what was blocked and what arrived. The browser
+ * takes a made-up certificate only when `trusted` is on HTTPS.
+ */
+async function attempt(script: string, server: Server, waitMs = 600, trusted = server) {
   guard = new WriteGuard()
   server.arrived.length = 0
-  const context = await guard.newContext(browser, server.origin)
+  const context = await guard.newContext(browser, trusted.origin)
   const page = await context.newPage()
   await page.goto(`${server.origin}/start`)
   const answer = await page.evaluate(script).catch((error) => String(error))
@@ -154,6 +148,11 @@ const WAYS: [name: string, script: string, blocked: string[]][] = [
   [
     'a link with a ping while leaving',
     `document.body.innerHTML = '<a href="/other" ping="/write/a">a</a>'; ${leave("document.querySelector('a').click()")}`,
+    ['POST /write/a'],
+  ],
+  [
+    'a link with a broken ping before the real one, while leaving',
+    `document.body.innerHTML = '<a href="/other" ping="https://[ /write/a">a</a>'; ${leave("document.querySelector('a').click()")}`,
     ['POST /write/a'],
   ],
   [
@@ -293,8 +292,10 @@ test("an app's own policy still counts, and reads over HTTPS go on", async () =>
   const strict = await startRecorder(false, "connect-src 'self'")
   const read = (url: string) => `fetch('${url}').then((r) => r.status, () => 'refused')`
   expect((await attempt(read('/data'), strict)).answer).toBe(200)
-  expect((await attempt(read(`${secure.origin}/data`), strict)).answer).toBe('refused')
-  expect(await attempt(`${read(`${secure.origin}/data`)}`, plain)).toMatchObject({ blocked: [] })
+  // The same read arrives from a page without that policy, so nothing else refuses it.
+  const overTls = read(`${secure.origin}/data`)
+  expect(await attempt(overTls, plain, 600, secure)).toMatchObject({ answer: 200, blocked: [] })
+  expect((await attempt(overTls, strict, 600, secure)).answer).toBe('refused')
   strict.server.close()
 })
 
