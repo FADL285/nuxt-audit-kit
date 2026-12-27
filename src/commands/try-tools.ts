@@ -61,12 +61,22 @@ function quoteData(data: unknown, secrets: readonly string[]): string {
   })
   // Again at the end, for object keys that are plain words.
   const hidden = hideEnvValues(JSON.stringify(hideEnvValues(JSON.parse(text), secrets)), secrets)
-  const shown =
-    hidden.length > LONGEST_DATA ? JSON.stringify(`${hidden.slice(0, LONGEST_DATA)}…`) : hidden
+  const cut = hidden.length > LONGEST_DATA ? `${hidden.slice(0, LONGEST_DATA)}…` : hidden
+  const shown = isJson(cut) ? cut : JSON.stringify(cut)
   return shown.replace(/[\p{C}\p{Zl}\p{Zp}]/gu, (character) =>
     character
       .split('')
       .map((unit) => `\\u${unit.charCodeAt(0).toString(16).padStart(4, '0')}`)
       .join(''),
   )
+}
+
+/** Text that was cut is not, nor one where a hidden value took a part of an escape with it. */
+function isJson(text: string): boolean {
+  try {
+    JSON.parse(text)
+    return true
+  } catch {
+    return false
+  }
 }

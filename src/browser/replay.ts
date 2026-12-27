@@ -39,9 +39,13 @@ export async function replay(
     try {
       if ('expect' in step) {
         await waitFor(tab.page, step)
-        // The answer to a request that is still open can lead away.
-        await tab.settle()
-        await tab.check('It')
+        // The answer to a request that is still open can lead away. The next `expect` can't wait for
+        // that, because what it looks for may show only for a moment.
+        const next = steps[index + 1]
+        if (!next || !('expect' in next)) {
+          await tab.settle()
+          await tab.check('It')
+        }
       } else {
         // In a new document, the element has to be waited for again.
         do await waitUntilUsable(tab, step)
@@ -141,7 +145,8 @@ async function waitUntilUsable(tab: GuardedTab, step: Action): Promise<void> {
       )
       const found = all.filter(({ label }) => label.replace(/\s+/g, ' ').trim() === step.option)
       isThere = found.length > 0
-      return found.some(({ isDisabled }) => !isDisabled)
+      // Playwright takes the first, and waits for that one.
+      return found[0]?.isDisabled === false
     }
     if (!(await until(isUsable))) {
       throw new Error(isThere ? 'This option is disabled.' : 'It has no option with this text.')
@@ -152,6 +157,7 @@ async function waitUntilUsable(tab: GuardedTab, step: Action): Promise<void> {
 /**
  * Waits until the mouse can reach it and it doesn't move any more. When that can't be seen in time,
  * the step is still tried, because Playwright can use some elements that this doesn't understand.
+ * One that is still disabled is not: it could work later, after what is expected came by itself.
  */
 async function waitUntilReachable(element: Locator, isUsable = async () => true): Promise<void> {
   await element.waitFor()
@@ -164,7 +170,7 @@ async function waitUntilReachable(element: Locator, isUsable = async () => true)
     last = place
     return same && (await isUsable())
   }
-  await until(isStill)
+  if (!(await until(isStill)) && !(await isUsable())) throw new Error('It is disabled.')
 }
 
 async function act(tab: GuardedTab, step: Action): Promise<Scrolled | undefined> {

@@ -107,6 +107,15 @@ const PAGES: Record<string, string> = {
         return all(css)
       }
     })
+    offer('spin', () => {
+      const all = document.querySelectorAll.bind(document)
+      let count = 0
+      document.querySelectorAll = (css) => {
+        if (css === 'iframe') history.replaceState({}, '', '?turn=' + ++count)
+        return all(css)
+      }
+    })
+    offer('escape', () => '\\nABCDEFG')
     offer('nothing', () => {})
     offer('broken', () => { throw new Error('no') })
     offer('hostile', () => ({ ['"\\n${TRAP}']: '"\\n${TRAP}\u2028\u202e', secret: 'made-up-secret', number: 1234567890 }), {
@@ -121,6 +130,24 @@ const PAGES: Record<string, string> = {
   '/scroll-away': `<title>Away</title><div style="height: 2500px">Long</div><script>
     addEventListener('scroll', () => { history.pushState({}, '', '/quiet') }, { once: true })
     document.modelContext.registerTool({ name: 'act', description: 'Acts', execute: () => 'acted' })
+  </script>`,
+  '/top-away': `<title>Top</title><div style="height: 2500px">Long</div><script>
+    let isDown = false
+    addEventListener('scroll', () => {
+      if (scrollY > 0) isDown = true
+      else if (isDown) setTimeout(() => history.pushState({}, '', '/quiet'), 20)
+    })
+    document.modelContext.registerTool({ name: 'act', description: 'Acts', execute: () => 'acted' })
+  </script>`,
+  '/list-away': `<title>Before</title><button>Before</button><script>
+    const all = document.querySelectorAll.bind(document)
+    document.querySelectorAll = (css) => {
+      if (css === 'iframe' && location.pathname !== '/quiet') {
+        history.pushState({}, '', '/quiet')
+        document.title = 'After'
+      }
+      return all(css)
+    }
   </script>`,
   '/off': '<title>Off</title><p>Nothing here</p>',
   '/error': `<script>window.useNuxtApp = () => ({ $router: { options: { history: { base: '' } } },
@@ -367,6 +394,17 @@ describe('on made-up pages', () => {
     }
   })
 
+  test(
+    'a tool is not called when the way back up leads to a skipped page',
+    LIMIT,
+    async ({ expect }) => {
+      const more = ['--tool', 'act']
+      const { status, stdout } = await tryPage('/top-away', { url }, { skip: ['/quiet'] }, {}, more)
+      expect(status, stdout).toBe(2)
+      expect(stdout).toContain('Scrolling leads to /quiet, which is in the skip list.')
+    },
+  )
+
   test('scrolling that leads to another page is shown', LIMIT, async ({ expect }) => {
     const { status, stdout } = await tryPage('/scroll-away', { url }, {}, {}, ['--tool', 'act'])
     expect(status, stdout).toBe(0)
@@ -382,6 +420,50 @@ describe('on made-up pages', () => {
       expect(status, stdout).toBe(0)
       expect(stdout).toContain('Its title is "Sorted".')
       expect(stdout).not.toMatch(/It led to|sort=/)
+    },
+  )
+
+  test(
+    'a page that changes at each listing says that its list may be old',
+    LIMIT,
+    async ({ expect }) => {
+      const { status, stdout } = await tryPage('/tools', { url }, {}, {}, ['--tool', 'spin'])
+      expect(status, stdout).toBe(0)
+      expect(stdout).toContain('The page kept changing its address while it was listed')
+    },
+  )
+
+  test(
+    'a page that leads to a skipped one while it is listed ends there',
+    LIMIT,
+    async ({ expect }) => {
+      const { status, stdout } = await tryPage('/list-away', { url }, { skip: ['/quiet'] })
+      expect(status, stdout).toBe(2)
+      expect(stdout).toContain('The page leads to /quiet, which is in the skip list.')
+    },
+  )
+
+  test(
+    'a page that leads to another one while it is listed shows that one',
+    LIMIT,
+    async ({ expect }) => {
+      const { status, stdout } = await tryPage('/list-away', { url })
+      expect(status, stdout).toBe(0)
+      expect(stdout).toContain('which led to "/quiet". Its title is "After".')
+      expect(stdout).not.toContain('kept changing')
+    },
+  )
+
+  test(
+    'an answer stays JSON when a hidden value looks like an escape',
+    LIMIT,
+    async ({ expect }) => {
+      const secret = { TOKEN: 'nABCDEFG' }
+      const more = ['--tool', 'escape']
+      const { status, stdout } = await tryPage('/tools', { url }, { env: ['TOKEN'] }, secret, more)
+      expect(status, stdout).toBe(0)
+      const answer = stdout.match(/answered: (".*?")\. /)?.[1] ?? ''
+      expect(JSON.parse(answer)).toContain('[TOKEN]')
     },
   )
 

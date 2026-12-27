@@ -105,6 +105,7 @@ The kit can't see these:
 - **Each wait gets 10 seconds.** An element first has to be visible and be the only match, then be enabled, and then be where the mouse can reach it. Each of these has its own 10 seconds, and so has the action itself. When something still seems to be in front of the element, the browser tries the click or hover anyway, and decides.
 - **An `expect` is looked at twice.** The kit first waits until the step before it can be done, and then the `expect` must not hold yet. Only then does it show that the step did something. Only text that a visitor can see counts.
 - **It stops at the first problem.** That is also a step that leads to an error page or status, to another site or to a page in `skip`. A plain link to a skipped page is stopped before it opens. A move inside the app or a redirect is only noticed afterwards.
+- **A late answer can lead away unnoticed.** When the answer to a step takes longer than those 5 seconds and then leads to a page in `skip`, a scenario that is already done has passed.
 
 A blocked write doesn't stop a scenario by itself. It is named at the end, and an `expect` that needs its answer fails.
 

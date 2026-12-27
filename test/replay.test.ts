@@ -146,6 +146,23 @@ const PAGES: Record<string, string> = {
         go.disabled = true
         setTimeout(() => { more.hidden = false }, 700)
         setTimeout(() => { go.disabled = false }, 1500) }, { once: true })</script>`,
+  // Playwright takes the first of two options with the same text.
+  '/twins': `<select aria-label="Size"><option>Small</option><option disabled>Large</option>
+      <option>Large</option></select>${comesFirst("document.querySelector('option[disabled]')")}`,
+  // The button is disabled for longer than a step waits, and what is expected comes in between.
+  '/locked': `<div style="height: 2500px">Long</div><button>Go</button><p id="more" hidden>More
+      text</p><script>addEventListener('scroll', () => {
+        const go = document.querySelector('button')
+        go.disabled = true
+        setTimeout(() => { more.hidden = false }, 11000)
+        setTimeout(() => { go.disabled = false }, 13000) }, { once: true })</script>`,
+  // Both messages show for a moment, while the page goes on loading.
+  '/toasts': `<button onclick="setTimeout(() => {
+      more.hidden = late.hidden = false
+      const load = setInterval(() => fetch('/data'), 200)
+      setTimeout(() => { more.hidden = late.hidden = true }, 1500)
+      setTimeout(() => clearInterval(load), 2500) }, 1000)">Save</button>
+    <p id="more" hidden>More text</p><p id="late" hidden>Late</p>`,
   // It moves on while its controls are listed.
   '/moving': `<button onclick="more.hidden = false">More</button><p id="more" hidden>More text</p>
     <script>Object.defineProperty(document, 'title', { get() {
@@ -319,6 +336,7 @@ describe.concurrent('on made-up pages', () => {
   test.for([
     ['/option', large],
     ['/group', large],
+    ['/twins', large],
     ['/scrolled', { click: button('Go') }],
   ] as const)(
     '%s: what came while it was disabled fails',
@@ -329,6 +347,20 @@ describe.concurrent('on made-up pages', () => {
       expect(stdout).toContain('It could already be seen before step 1')
     },
   )
+
+  test('a button that scrolling disables for long is not waited for', LIMIT, async ({ expect }) => {
+    const steps = [{ click: button('Go') }, more]
+    const { status, stdout, steps: done } = await replay(target, { page: '/locked', steps })
+    expect(status, stdout).toBe(2)
+    expect(done).toEqual(['Step 1 FAILED'])
+    expect(stdout).toContain('It is disabled.')
+  })
+
+  test('two messages that show for a moment are both seen', LIMIT, async ({ expect }) => {
+    const steps = [{ click: button('Save') }, more, { expect: { css: '#late' } }]
+    const { status, stdout } = await replay(target, { page: '/toasts', steps })
+    expect(status, stdout).toBe(0)
+  })
 
   test('an option that stays disabled is named', LIMIT, async ({ expect }) => {
     const steps = [{ select: { label: 'Size' }, option: 'Never' }, more]
