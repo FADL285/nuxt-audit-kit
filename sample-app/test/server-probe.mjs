@@ -11,10 +11,16 @@ Socket.prototype.connect = function (...args) {
 }
 
 process.on('message', async () => {
+  const heap = []
+  const external = []
   for (let pass = 0; pass < 4; pass++) {
     globalThis.gc()
     await wait(50)
+    const usage = process.memoryUsage()
+    heap.push(usage.heapUsed)
+    external.push(usage.external)
   }
-  const { heapUsed, external } = process.memoryUsage()
-  process.send({ heap: heapUsed, external, connections })
+  // Node 24 sometimes reports about 260 KB too much for a single reading. Memory that is really
+  // kept is in all of them, so the lowest one still shows it.
+  process.send({ heap: Math.min(...heap), external: Math.min(...external), connections })
 })
