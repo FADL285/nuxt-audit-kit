@@ -1,9 +1,12 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { describe, expect, test } from 'vitest'
+import { checks } from '../src/checks/index.js'
 import { ConfigError, loadConfig } from '../src/config/load.js'
 import { configJsonSchema } from '../src/config/schema.js'
+import { planPages } from '../src/pages/plan.js'
 import { runCommand, tempFolder, validConfig } from './stand-ins.js'
 
 function load(changes: object) {
@@ -165,4 +168,11 @@ test('config.schema.json is up to date (npm run schema)', () => {
   const file = new URL('../config.schema.json', import.meta.url)
   const plain = JSON.parse(JSON.stringify(configJsonSchema()))
   expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual(plain)
+})
+
+test('the ready config of the sample app is valid and has enough new pages', () => {
+  const config = loadConfig(
+    fileURLToPath(new URL('../sample-app/nuxt-audit-kit.json', import.meta.url)),
+  )
+  for (const { workload } of checks) expect(planPages(config, workload).freshProblems).toEqual([])
 })

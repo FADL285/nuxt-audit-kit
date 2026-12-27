@@ -22,7 +22,7 @@
   },
   "scripts": {
     "prepare": "git config core.hooksPath .githooks || true",
-    "build": "rm -rf dist && tsc -p tsconfig.build.json",
+    "build": "rm -rf dist && tsc -p tsconfig.build.json && chmod +x dist/cli.js",
     "schema": "npm run build && node scripts/write-schema.mjs && biome format --write config.schema.json",
     "typecheck": "tsc",
     "lint": "biome check --error-on-warnings",
