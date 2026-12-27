@@ -132,6 +132,10 @@ test.each([
   ['No match for /x#access_token=S here', 'No match for /x here'],
   ["can't open https://user:S@a.test/x", "can't open https://a.test/x"],
   ["can't open https://user:S@S@a.test/x", "can't open https://a.test/x"],
+  ["can't open https://user:S S@a.test/x", "can't open https://…a.test/x"],
+  ["can't open https://user:S@a.test for b@c.test", "can't open https://a.test for b@c.test"],
+  ['http://a.test:80 failed\nmail b@c.test', 'http://a.test:80 failed\nmail b@c.test'],
+  ['https://a.test failed, mail b@c.test', 'https://a.test failed, mail b@c.test'],
   ['Is "it" there? No #1', 'Is "it" there? No #1'],
 ])('%s is shown without its query', (text, expected) => {
   expect(withoutQueries(text)).toBe(expected)

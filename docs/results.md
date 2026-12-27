@@ -101,7 +101,7 @@ Every run gets a new folder, `~/nuxt-audit-kit-results/<name>/<time>`, and earli
 | `run.json`     | The config, the versions and the machine                                            |
 | `report.html`  | The report. It is one file, works offline and loads nothing.                        |
 
-The kit saves the names of environment variables and hides their values where it finds them. A plain word or number shorter than 8 characters, any value shorter than 4, or one that the app changed, can stay. **Look for secrets, page addresses, host names and local paths before you share the files.**
+The kit saves the names of environment variables and hides their values where it finds them. A plain word or number shorter than 8 characters, the word `production`, any value shorter than 4, or one that the app changed, can stay. **Look for secrets, page addresses, host names and local paths before you share the files.**
 
 To read the results in a script:
 

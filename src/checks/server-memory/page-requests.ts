@@ -1,7 +1,7 @@
 import http from 'node:http'
 import { isRefusal } from '../../pages/data-requests.js'
 import { readNuxtErrors } from '../../pages/nuxt-errors.js'
-import { cleanMessage } from '../../runner/hide-env-values.js'
+import { cleanAddress } from '../../runner/hide-env-values.js'
 
 const TIMEOUT_MS = 30_000
 
@@ -111,7 +111,7 @@ function problemWith(
 ): string | undefined {
   if (status >= 300 && status < 400 && headers.location) {
     // What follows the path can hold a token, and what comes before the host a password.
-    const to = cleanMessage(headers.location, secrets).replace(/[?#].*/s, '')
+    const to = cleanAddress(headers.location, secrets)
     return `redirected to ${to} (status ${status}). Put the final address in the config`
   }
   if (status !== 200) return `answered with status ${status}`

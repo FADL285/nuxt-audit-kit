@@ -135,6 +135,11 @@ export class TargetStarter {
     }
   }
 
+  /** True when an app that already answered has ended, whoever ended it. */
+  hasEndedApp(): boolean {
+    return [...this.#answered].some((app) => app.hasEnded())
+  }
+
   /**
    * Stops every app this check started, and says which remote hosts they reached.
    * `null` means unknown: an app at an address doesn't run under the guard.

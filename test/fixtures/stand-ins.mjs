@@ -34,7 +34,7 @@ const rising = (heap, nodes) => (round) => ({
 const noisyHeap = (round) => ({ jsHeap: (50 + (round % 2 ? 5 : -5)) * MIB })
 
 /** A real memory check, with made-up readings instead of an app. */
-async function memory(context, repeatAt, freshAt, extra = {}) {
+async function memory(context, repeatAt, freshAt, extra = {}, beforeFresh = () => {}) {
   const at = { repeat: repeatAt, fresh: freshAt }
   const rounds = Array.from({ length: MEMORY_ROUNDS }, () => [])
   const { details, ...outcome } = await measureMemory(
@@ -42,6 +42,7 @@ async function memory(context, repeatAt, freshAt, extra = {}) {
     {
       rounds: { repeat: rounds, fresh: typeof freshAt === 'function' ? rounds : [] },
       async open(name) {
+        if (name === 'fresh') await beforeFresh()
         let round = 0
         return { async visit() {}, read: async () => ({ values: at[name](++round) }), close() {} }
       },
@@ -196,6 +197,18 @@ const measures = {
     process.kill(pid)
     await sleep(200)
     return memory(context, rising(0.6, 45), rising(0, 0))
+  },
+  async 'leaks as the app ends unheard'(context) {
+    const { pid } = await context.startTarget()
+    const repeatAt = (round) => {
+      if (round === 29) {
+        process.kill(pid, 'SIGKILL')
+        // Nothing else in this process can run before the reading is recorded.
+        spawnSync(process.execPath, ['-e', 'setTimeout(() => {}, 200)'])
+      }
+      return rising(0.6, 45)(round)
+    }
+    return memory(context, repeatAt, rising(0, 0), {}, () => context.startTarget())
   },
   async 'leaks beside a blocked call'(context) {
     const { url } = await context.startTarget()
