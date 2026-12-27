@@ -66,6 +66,8 @@ export async function runCheck(
         startTarget: (options) => targets.start(options),
         record: ({ walk, phase, round, values }) => {
           readings.push({ walk, phase, round, values: markMissing(values) })
+          targets.checkNow()
+          signal.throwIfAborted()
         },
       })
     })()

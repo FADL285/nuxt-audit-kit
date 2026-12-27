@@ -1,7 +1,7 @@
 import http from 'node:http'
 import { isRefusal } from '../../pages/data-requests.js'
 import { readNuxtErrors } from '../../pages/nuxt-errors.js'
-import { withoutQueries } from '../../pages/without-queries.js'
+import { cleanMessage } from '../../runner/hide-env-values.js'
 
 const TIMEOUT_MS = 30_000
 
@@ -21,11 +21,14 @@ export interface PageAnswer {
 export class PageRequests {
   readonly #url: string
   readonly #concurrency: number
+  readonly #secrets: readonly string[]
   readonly #agent: http.Agent
 
-  constructor(url: string, concurrency: number) {
+  /** `secrets` names the variables whose values must not be shown. */
+  constructor(url: string, concurrency: number, secrets: readonly string[]) {
     this.#url = url
     this.#concurrency = concurrency
+    this.#secrets = secrets
     this.#agent = new http.Agent({ keepAlive: true, maxSockets: concurrency })
   }
 
@@ -54,7 +57,7 @@ export class PageRequests {
       const dataErrors = Object.values(errors?.dataErrors ?? {})
       const failed = dataErrors.find((dataStatus) => !isRefusal(dataStatus))
       const problem =
-        problemWith(status, response.headers) ??
+        problemWith(status, response.headers, this.#secrets) ??
         (body.trim() === '' ? 'returned an empty page' : undefined) ??
         (errorPage
           ? 'showed an error page with status 200'
@@ -101,10 +104,14 @@ export class PageRequests {
   }
 }
 
-function problemWith(status: number, headers: http.IncomingHttpHeaders): string | undefined {
+function problemWith(
+  status: number,
+  headers: http.IncomingHttpHeaders,
+  secrets: readonly string[],
+): string | undefined {
   if (status >= 300 && status < 400 && headers.location) {
     // What follows the path can hold a token, and what comes before the host a password.
-    const to = withoutQueries(headers.location.replace(/[?#].*/s, ''))
+    const to = cleanMessage(headers.location, secrets).replace(/[?#].*/s, '')
     return `redirected to ${to} (status ${status}). Put the final address in the config`
   }
   if (status !== 200) return `answered with status ${status}`

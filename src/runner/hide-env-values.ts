@@ -1,4 +1,5 @@
 import type { Config } from '../config/load.js'
+import { withoutQueries } from '../pages/without-queries.js'
 
 /**
  * A short plain word or number, such as `true` or `3000`, is rarely a secret, and hiding it would
@@ -12,18 +13,96 @@ const isPlain = (value: string) => value.length < 4 || /^([a-z]{1,7}|\d{1,7})$/i
  * are plain words, and the other keys are page addresses. Throws when the data can't be written as JSON.
  */
 export function hideEnvValues<T>(data: T, names: readonly string[]): T {
-  const secrets = names
-    .map((name) => ({ name, value: process.env[name] ?? '' }))
-    .filter(({ value }) => !isPlain(value))
-    .sort((a, b) => b.value.length - a.value.length)
-  const hide = (text: string) =>
-    secrets.reduce((result, { name, value }) => result.replaceAll(value, `[${name}]`), text)
+  const secrets = secretValues(names)
+  const hide = (text: string) => hideRanges(text, findValues(text, secrets), (shown) => shown)
   const hideInKey = (key: string) => (/^[a-z]+$/i.test(key) ? key : hide(key))
   return JSON.parse(JSON.stringify(data), (_, value) => {
     if (typeof value === 'string') return hide(value)
     if (value === null || typeof value !== 'object' || Array.isArray(value)) return value
-    return Object.fromEntries(Object.entries(value).map(([key, item]) => [hideInKey(key), item]))
+    const items = new Map<string, unknown>()
+    for (const [key, item] of Object.entries(value)) {
+      const hidden = hideInKey(key)
+      let free = hidden
+      // Two page addresses can look the same once their values are hidden.
+      for (let count = 2; items.has(free); count++) free = `${hidden} (${count})`
+      items.set(free, item)
+    }
+    return Object.fromEntries(items)
   })
+}
+
+/**
+ * The same for a message that goes through `withoutQueries` next. A password before a host is removed
+ * here already, because a value can hold a part of one. A value with a query keeps the start of it, so
+ * that what the app added is removed too.
+ */
+export function hideInMessage(message: string, names: readonly string[]): string {
+  const passwords = [...message.matchAll(/(?<=\/\/)[^\s/?#]*@/g)].map(({ index, 0: found }) => ({
+    start: index,
+    end: index + found.length,
+    shown: '',
+  }))
+  const ranges = [...passwords, ...findValues(message, secretValues(names))]
+  return hideRanges(message, ranges, (shown, hidden) =>
+    /[?#]/.test(hidden) ? `${shown}?-` : shown,
+  )
+}
+
+interface Range {
+  start: number
+  end: number
+  /** What the reader sees instead. */
+  shown: string
+}
+
+function findValues(text: string, secrets: ReturnType<typeof secretValues>): Range[] {
+  const ranges: Range[] = []
+  for (const { name, value } of secrets) {
+    // One step at a time, because a value can also overlap itself.
+    for (let start = text.indexOf(value); start !== -1; start = text.indexOf(value, start + 1)) {
+      ranges.push({ start, end: start + value.length, shown: `[${name}]` })
+    }
+  }
+  return ranges
+}
+
+/** Takes ranges of the original text, because hiding one of two that overlap would break the other. */
+function hideRanges(
+  text: string,
+  ranges: readonly Range[],
+  show: (shown: string, hidden: string) => string,
+): string {
+  const merged: Range[] = []
+  for (const range of ranges.toSorted((a, b) => a.start - b.start || b.end - a.end)) {
+    const last = merged.at(-1)
+    if (!last || range.start >= last.end) merged.push({ ...range })
+    else if (range.end > last.end) {
+      last.end = range.end
+      last.shown += range.shown
+    }
+  }
+  let done = 0
+  const parts = merged.flatMap(({ start, end, shown }) => {
+    const before = text.slice(done, start)
+    done = end
+    return [before, show(shown, text.slice(start, end))]
+  })
+  return parts.join('') + text.slice(done)
+}
+
+/** Hides the values first: one with a '?' or '#' would lose its end, and then not be recognised. */
+export function cleanMessage(message: string, names: readonly string[]): string {
+  return withoutQueries(hideInMessage(message, names))
+}
+
+/** Also trimmed, because a message may be. */
+function secretValues(names: readonly string[]) {
+  return names
+    .flatMap((name) => {
+      const value = process.env[name] ?? ''
+      return [...new Set([value, value.trim()])].map((written) => ({ name, value: written }))
+    })
+    .filter(({ value }) => !isPlain(value))
 }
 
 /**

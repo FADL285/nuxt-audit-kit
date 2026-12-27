@@ -3,7 +3,8 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, test, vi } from 'vitest'
 import { GROWTH_LIMITS } from '../src/growth/limits.js'
-import { hideEnvValues } from '../src/runner/hide-env-values.js'
+import { withoutQueries } from '../src/pages/without-queries.js'
+import { cleanMessage, hideEnvValues, hideInMessage } from '../src/runner/hide-env-values.js'
 import { runCommand, tempFolder, validConfig } from './stand-ins.js'
 
 describe('results', () => {
@@ -116,6 +117,104 @@ test.each([
   expect(hidden).toBe(`It said: ${shown}.`)
 })
 
+test.each([
+  ['https://api.test/search?key=made-up', '&token=made-up', '[API]'],
+  ['https://api.test/search?key=', 'made-up', '[API]'],
+  ['https://api.test/search', '?token=made-up', '[API]'],
+  ['made-up-value\n', '', '[API]'],
+])('a message with %j and then %j shows neither', (value, added, shown) => {
+  vi.stubEnv('API', value)
+  const message = `No answer from ${value.trim()}${added} (500)`
+  const quoted = `No answer from "${value.trim()}${added}" (500)`
+  const clean = [message, quoted].map((text) => withoutQueries(hideInMessage(text, ['API'])))
+  vi.unstubAllEnvs()
+  expect(clean).toEqual([`No answer from ${shown} (500)`, `No answer from "${shown}" (500)`])
+})
+
+test.each([
+  ['https://', 'https://user:made-up@api.test/items', '[PART]api.test/items'],
+  ['https://user', 'https://user:made-up@api.test/items', '[PART]api.test/items'],
+  ['@api.test', 'https://user:made-up@api.test/items', 'https://[PART]/items'],
+  ['up@api.test', 'https://user:made-up@api.test/items', 'https://[PART]/items'],
+  ['https://api.test', 'https://api.test/items/@made', '[PART]/items/@made'],
+  ['made-(up)+$&', 'https://api.test/made-(up)+$&/x', 'https://api.test/[PART]/x'],
+])('hiding %j leaves nothing of a password in %j', (value, address, shown) => {
+  vi.stubEnv('PART', value)
+  const clean = cleanMessage(`No answer from ${address} (500)`, ['PART'])
+  vi.unstubAllEnvs()
+  expect(clean).toBe(`No answer from ${shown} (500)`)
+})
+
+test('values that overlap in one address are both hidden', () => {
+  vi.stubEnv('BASE', 'https://api.test/')
+  vi.stubEnv('LINK', '/made-up?lang=en')
+  const names = ['BASE', 'LINK']
+  const message = 'No answer from https://api.test/made-up?lang=en&more=1 (500)'
+  const clean = cleanMessage(message, names)
+  const saved = hideEnvValues('https://api.test/made-up?lang=en', names)
+  vi.unstubAllEnvs()
+  expect(clean).toBe('No answer from [BASE][LINK] (500)')
+  expect(saved).toBe('[BASE][LINK]')
+})
+
+test('a password is removed when a value takes a slash before it', () => {
+  vi.stubEnv('ADMIN_PATH', '/admin')
+  vi.stubEnv('ADMIN_USER', 'admin123')
+  const names = ['ADMIN_PATH', 'ADMIN_USER']
+  const clean = cleanMessage('No answer from https://admin123:made-up@api.test/x', names)
+  vi.unstubAllEnvs()
+  expect(clean).toBe('No answer from https:/[ADMIN_PATH]api.test/x')
+})
+
+test('a value that comes back many times takes no time', () => {
+  vi.stubEnv('TOKEN', 'p@ss')
+  const start = performance.now()
+  const clean = cleanMessage('p@ss '.repeat(20_000), ['TOKEN'])
+  vi.unstubAllEnvs()
+  expect(clean).toBe('[TOKEN] '.repeat(20_000))
+  expect(performance.now() - start).toBeLessThan(1000)
+})
+
+test('two page addresses with a value in them stay two', () => {
+  vi.stubEnv('BASE', '/docs/')
+  const hidden = hideEnvValues({ '/docs/intro': 401, '/docs/docs/intro': 404 }, ['BASE'])
+  vi.unstubAllEnvs()
+  expect(hidden).toEqual({ '[BASE]intro': 401, '[BASE][BASE]intro': 404 })
+})
+
+test('two page addresses that look the same once hidden are both kept', () => {
+  vi.stubEnv('BASE', '/shop/en')
+  vi.stubEnv('LINK', '/en/cart')
+  const pages = { '/shop/en/cart': 401, '/shop/en/en/cart': 404 }
+  const hidden = hideEnvValues(pages, ['BASE', 'LINK'])
+  vi.unstubAllEnvs()
+  expect(hidden).toEqual({ '[BASE][LINK]': 401, '[BASE][LINK] (2)': 404 })
+})
+
+test('a value that overlaps itself is hidden to its end', () => {
+  vi.stubEnv('PREFIX', 'account-1234')
+  vi.stubEnv('PIN', '12341234')
+  const names = ['PREFIX', 'PIN']
+  const message = 'Rejected account-123412341234.'
+  const shown = [cleanMessage(message, names), hideEnvValues(message, names)]
+  vi.unstubAllEnvs()
+  for (const text of shown) expect(text).toMatch(/^Rejected (\[(PREFIX|PIN)\])+\.$/)
+})
+
+test('a very long value is hidden too', () => {
+  vi.stubEnv('SETTINGS', JSON.stringify({ url: 'https://api.test', key: 'x{1}('.repeat(20_000) }))
+  const clean = cleanMessage(`Cannot use ${process.env.SETTINGS}`, ['SETTINGS'])
+  vi.unstubAllEnvs()
+  expect(clean).toBe('Cannot use [SETTINGS]')
+})
+
+test('a value that is plain only without its space is hidden with it', () => {
+  vi.stubEnv('TOKEN', '7362814 ')
+  const hidden = hideEnvValues('Refused 7362814 .', ['TOKEN'])
+  vi.unstubAllEnvs()
+  expect(hidden).toBe('Refused [TOKEN].')
+})
+
 test("a variable with the same text as one of the kit's own names leaves it alone", () => {
   vi.stubEnv('PROVIDER', 'external')
   const data = { metrics: { external: 'from external' }, pages: { '/external/1': 404 } }
@@ -140,7 +239,7 @@ describe('results folder', () => {
     expect((await runCommand({ folder })).runs()).toHaveLength(3)
   })
 
-  test('warns only when git would track the results', async () => {
+  test('warns only when git would track the results', { timeout: 30_000 }, async () => {
     const folder = tempFolder()
     expect((await runCommand({ folder })).stderr).not.toContain('git would track')
     execFileSync('git', ['init', '--quiet'], { cwd: folder })

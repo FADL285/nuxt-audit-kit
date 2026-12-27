@@ -106,6 +106,14 @@ describe('starting the built app', () => {
     }
   })
 
+  test("a leak isn't kept when the app ended in its own walk", async () => {
+    // The helper keeps the app's output open, so what the app said is only known later.
+    const mode = 'leaves a helper'
+    const result = await runApp({ checks: 'leaks as the app ends', mode })
+    expect(result.check()?.result).toBe('invalid')
+    expect(result.check()?.reasons[0]).toContain('The app ended by itself (signal SIGTERM)')
+  })
+
   test('an app that ends early is invalid, with what it said', async () => {
     const result = await runApp({ mode: 'exits' })
     expect(result.status).toBe(2)
@@ -341,6 +349,13 @@ describe('remote hosts', () => {
       expect(result.check()?.remoteHosts?.blocked).toEqual(['unlisted.test:8443'])
     },
   )
+
+  test("a leak isn't kept when its own walk had a blocked call", async () => {
+    const result = await runApp({ checks: 'leaks beside a blocked call' })
+    expect(result.check()?.readings).toHaveLength(29)
+    expect(result.check()?.result).toBe('invalid')
+    expect(result.check()?.reasons[0]).toContain('tried to connect to unlisted.test:8443')
+  })
 
   test('a blocked call while the app starts is the reason given', async () => {
     const result = await runApp({ mode: 'calls-on-start' })

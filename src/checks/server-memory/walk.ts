@@ -2,6 +2,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { judgeWalk, type WalkJudgement } from '../../growth/judge.js'
 import { ROUNDS } from '../../growth/settings.js'
 import { noteRefusal, type RefusedData } from '../../pages/data-requests.js'
+import { secretNames } from '../../runner/hide-env-values.js'
 import type { CheckContext, ReadingInput } from '../check.js'
 import { createMemoryReader, type MemoryReading } from './memory-reader.js'
 import { type PageAnswer, PageRequests } from './page-requests.js'
@@ -78,7 +79,7 @@ export async function walk(options: WalkOptions): Promise<WalkJudgement> {
   let requests: PageRequests | undefined
   try {
     const { url } = await context.startTarget(reader.startOptions)
-    requests = new PageRequests(url, concurrency)
+    requests = new PageRequests(url, concurrency, secretNames(context.config))
     await runRounds(requests, 'warm-up')
     await runRounds(requests, 'measured')
     const first = judgeWalk({ jsHeap, external })
