@@ -187,6 +187,9 @@ describe('walks with names of their own', () => {
     expect(result.status).toBe(2)
     const report = result.report()
     expect(report).toMatch(/<h3>Open the menu<\/h3>.*<h3>Open the filter<\/h3>/s)
+    // The filter broke in its fourth round, so three readings of two metrics are drawn.
+    const filter = report.slice(report.indexOf('<h3>Open the filter'))
+    expect(count(filter, '<circle class="warm-up"')).toBe(6)
     expect(report).not.toContain('<h3>Scroll')
   })
 
