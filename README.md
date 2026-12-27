@@ -2,23 +2,99 @@
 
 Measures a locally running production build of a Nuxt app and reports whether its memory keeps growing. It measures and explains; it never changes the app.
 
-This is early work. The command reads a config file and can run checks, but it has none yet. `doctor` works: it looks for missing tools, low memory, busy ports and processes left by an earlier run, and offers to install the Playwright browser. The [spec](https://github.com/FADL285/nuxt-audit-kit/issues/1) describes the first version.
+**Status:** early work. You can prepare a machine and a config today. The two checks, `browser-memory` and `server-memory`, aren't in this version yet, so there is nothing to measure with. The [spec](https://github.com/FADL285/nuxt-audit-kit/issues/1) describes the first version.
 
-## Set up
+## Install
 
-You need Node 22.13+ or 24+, on Linux, macOS or Windows through WSL, and [gitleaks](https://github.com/gitleaks/gitleaks/releases) 8.30 or newer for the secret scan.
+You need Node 22.13+ or 24+, on Linux, macOS or Windows through WSL. The kit isn't on npm, so clone and build it:
 
 ```sh
+git clone https://github.com/FADL285/nuxt-audit-kit.git
+cd nuxt-audit-kit
 npm install
+npm run build
+npm link
 ```
 
-This also turns on the Git hook that scans for secrets before each push.
+`npm link` makes the `nuxt-audit-kit` command available everywhere. Without it, use `node <kit>/dist/cli.js` instead.
+
+## First run
+
+1. See if this machine is ready. `doctor` looks for missing tools, low memory, busy ports and processes left by an earlier run, and offers to install the Playwright browser:
+
+   ```sh
+   nuxt-audit-kit doctor
+   ```
+
+2. In your Nuxt 4 app, make a production build and write a starter config, `nuxt-audit-kit.json`:
+
+   ```sh
+   npx nuxt build
+   nuxt-audit-kit init
+   ```
+
+3. Fill in the config: the pages to visit, the pages to skip, the names of the environment variables the app needs, and the remote hosts it may reach. Your editor completes the fields. You can also give an agent this task:
+
+   ```text
+   Follow <kit>/docs/config-guide.md to fill in nuxt-audit-kit.json for this app.
+   ```
+
+4. Look for mistakes. This starts nothing:
+
+   ```sh
+   nuxt-audit-kit validate nuxt-audit-kit.json
+   ```
+
+5. Run every check. **In this version the command stops here and says that it has no checks yet.**
+
+   ```sh
+   nuxt-audit-kit all nuxt-audit-kit.json
+   ```
+
+The config holds names of environment variables, never their values. Set the values in your terminal: the app gets only the variables that the config names, plus a few basics such as `PATH`.
 
 ## Results
 
-Each run gets its own folder with `run.json`, `summary.json` and `report.html`. The report explains the result, works offline, and opens by itself when you run the command in a terminal. Add `--no-open` to stop that. It never opens in CI.
+Each check ends with one of four results:
 
-## Commands
+| Result    | Meaning                                                                     |
+| --------- | --------------------------------------------------------------------------- |
+| `pass`    | No leak was found within the limits below.                                  |
+| `warn`    | Something is unclear or wasn't measured. The reasons say what.              |
+| `fail`    | Memory grew, and kept growing in a second set of rounds that confirmed it.  |
+| `invalid` | The measurement can't be trusted. It says nothing about the app: run again. |
+
+The exit code tells a script the same:
+
+| Code | Meaning                                |
+| ---- | -------------------------------------- |
+| 0    | `pass` or `warn`                       |
+| 1    | `fail`                                 |
+| 2    | `invalid`, or `doctor` found a problem |
+| 3    | A mistake in the config or the command |
+
+With several checks, the worst result decides, in this order: `fail`, `invalid`, `warn`, `pass`.
+
+Every run gets a new folder, `~/nuxt-audit-kit-results/<name>/<time>`, and earlier runs are kept. Set `results` in the config to use another folder. The kit warns you if git would track it. The folder holds:
+
+- `run.json`: the settings, versions and machine
+- `summary.json`: the results, the reasons and every reading, for agents and scripts
+- `report.html`: a page that explains the result and works offline
+
+The report opens by itself when you run the command in a terminal, but never in CI. Add `--no-open` to stop that.
+
+### What a `pass` doesn't prove
+
+- **Only the pages in the config were visited.** A leak on another page, behind a login or after a click isn't seen.
+- **A leak smaller than the noise of the readings passes.**
+- **It isn't a load test.** It doesn't say how much memory a container needs or how the app behaves under traffic.
+- **It is one machine.** Production may use another Node version, other data and other settings.
+
+A `fail` has a limit too: a cache that is still filling at the end of the run looks the same as a leak.
+
+## Work on the kit
+
+You also need [gitleaks](https://github.com/gitleaks/gitleaks/releases) 8.30 or newer. `npm install` turns on a Git hook that scans for secrets before each push.
 
 | Task                         | Command                                   |
 | ---------------------------- | ----------------------------------------- |
@@ -29,7 +105,6 @@ Each run gets its own folder with `run.json`, `summary.json` and `report.html`. 
 | Test (builds first)          | `npm test`                                |
 | Update `config.schema.json`  | `npm run schema`                          |
 | Scan the history for secrets | `npm run scan:secrets`                    |
-| Check this machine           | `node dist/cli.js doctor` (after a build) |
 | See the command's help       | `node dist/cli.js --help` (after a build) |
 
 ## When the secret scan stops a push

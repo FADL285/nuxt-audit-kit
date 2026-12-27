@@ -1,9 +1,9 @@
-import { parseArgs } from 'node:util'
 import type { Check } from '../checks/check.js'
 import { loadConfig } from '../config/load.js'
 import { openInBrowser, shouldOpen } from '../report/open.js'
 import { exitCodeFor } from '../results/result.js'
 import { run } from '../runner/run.js'
+import { oneConfigPath, readPaths } from './arguments.js'
 import { type Command, UsageError } from './command.js'
 
 /** The command of one check, or of several under one name. */
@@ -35,18 +35,6 @@ export function runChecksCommand(name: string, summary: string, checks: readonly
 }
 
 function readArguments(args: string[]): { configFile: string; open: boolean } {
-  let parsed: { positionals: string[]; values: { 'no-open'?: boolean } }
-  try {
-    parsed = parseArgs({
-      args,
-      allowPositionals: true,
-      options: { 'no-open': { type: 'boolean' } },
-    })
-  } catch (error) {
-    throw new UsageError((error as Error).message)
-  }
-  const [configFile, ...extra] = parsed.positionals
-  if (configFile === undefined || extra.length > 0)
-    throw new UsageError('Give the path of one config file')
-  return { configFile, open: !parsed.values['no-open'] }
+  const { paths, flags } = readPaths(args, ['no-open'])
+  return { configFile: oneConfigPath(paths), open: !flags.has('no-open') }
 }

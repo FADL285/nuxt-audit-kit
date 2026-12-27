@@ -1,8 +1,8 @@
-import { createInterface } from 'node:readline'
 import { type Finding, inspectMachine } from '../machine/machine.js'
 import { exitCodeFor } from '../results/result.js'
 import type { Tool } from '../tools/tool.js'
 import { type Command, UsageError } from './command.js'
+import { confirm } from './confirm.js'
 
 const LABELS: Record<Finding['level'], string> = { ok: 'ok', warn: 'warning', problem: 'problem' }
 
@@ -45,16 +45,4 @@ async function inspectTool(tool: Tool): Promise<Finding> {
 function print({ level, text, fix }: Finding): void {
   console.log(`${LABELS[level].padEnd(8)} ${text}`)
   if (fix) console.log(`${' '.repeat(8)} ${fix}`)
-}
-
-/** Anything but a yes, including Ctrl+C and Ctrl+D, is a no. */
-function confirm(question: string): Promise<boolean> {
-  const terminal = createInterface({ input: process.stdin, output: process.stdout })
-  return new Promise((resolve) => {
-    terminal.on('close', () => resolve(false))
-    terminal.question(question, (answer) => {
-      resolve(/^y(es)?$/i.test(answer.trim()))
-      terminal.close()
-    })
-  })
 }

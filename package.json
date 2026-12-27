@@ -14,7 +14,8 @@
   },
   "files": [
     "dist",
-    "config.schema.json"
+    "config.schema.json",
+    "docs/config-guide.md"
   ],
   "engines": {
     "node": "^22.13.0 || >=24"
