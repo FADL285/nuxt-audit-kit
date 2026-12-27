@@ -43,6 +43,16 @@ test.each([['{ "name": '], ['[]'], ['null']])('%s is refused with exit code 3', 
   expect((await runCommand({ config })).status).toBe(3)
 })
 
+test('a config that starts with a byte order mark is read as usual', async () => {
+  const args = ['validate', 'config.json']
+  const config = `\uFEFF${JSON.stringify(validConfig)}`
+  expect((await runCommand({ args, config })).status).toBe(0)
+
+  const broken = await runCommand({ args, config: '\uFEFF{\n  "name": "a" "b"\n}' })
+  expect(broken.status).toBe(3)
+  expect(broken.stderr).toContain("isn't valid JSON: see line 2 column 15.")
+})
+
 test('a config file that is not there is refused with exit code 3', async () => {
   const result = await runCommand({ args: ['all', 'nope.json'] })
   expect(result.status).toBe(3)

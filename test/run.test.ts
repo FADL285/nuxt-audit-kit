@@ -4,7 +4,12 @@ import { join } from 'node:path'
 import { describe, expect, test, vi } from 'vitest'
 import { GROWTH_LIMITS } from '../src/growth/limits.js'
 import { withoutQueries } from '../src/pages/without-queries.js'
-import { cleanMessage, hideEnvValues, hideInMessage } from '../src/runner/hide-env-values.js'
+import {
+  cleanAddress,
+  cleanMessage,
+  hideEnvValues,
+  hideInMessage,
+} from '../src/runner/hide-env-values.js'
 import { runCommand, tempFolder, validConfig } from './stand-ins.js'
 
 describe('results', () => {
@@ -110,6 +115,10 @@ test.each([
   ['true', 'true'],
   ['3000', '3000'],
   ['v1', 'v1'],
+  ['production', 'production'],
+  ['production-7f3a', '[TOKEN]'],
+  ['productions', '[TOKEN]'],
+  ['Production', '[TOKEN]'],
 ])('a short value %s is shown as %s', (value, shown) => {
   vi.stubEnv('TOKEN', value)
   const hidden = hideEnvValues(`It said: ${value}.`, ['TOKEN'])
@@ -157,6 +166,43 @@ test('values that overlap in one address are both hidden', () => {
   expect(saved).toBe('[BASE][LINK]')
 })
 
+test('a password with a space in it is removed, also beside a value', () => {
+  vi.stubEnv('LINK', '/made-up?lang=en')
+  const message = 'No answer from https://user:S S@api.test/made-up?lang=en&more=1 (500)'
+  const clean = cleanMessage(message, ['LINK'])
+  vi.unstubAllEnvs()
+  expect(clean).toBe('No answer from https://…api.test[LINK] (500)')
+})
+
+test('an address alone loses its whole query, and its values are hidden first', () => {
+  vi.stubEnv('LOGIN', '/login?key=made-up')
+  const clean = (address: string) => cleanAddress(address, ['LOGIN'])
+  const shown = [
+    clean('https://user:made up@a.test/x?token=made up#made up'),
+    clean('https://user:made@up made up@a.test/x'),
+    clean('//localhost:3000 made up@a.test/@x'),
+    clean('/login?key=made-up&more=made up'),
+    clean('/plain'),
+  ]
+  vi.unstubAllEnvs()
+  expect(shown).toEqual([
+    'https://a.test/x',
+    'https://a.test/x',
+    '//a.test/@x',
+    '[LOGIN]',
+    '/plain',
+  ])
+})
+
+test("the kit's sentence about production stays readable", () => {
+  vi.stubEnv('STAGE', 'production ')
+  vi.stubEnv('KEY', 'production-made-up')
+  const text = 'If production uses another version. Refused production-made-up.'
+  const hidden = hideEnvValues(text, ['STAGE', 'KEY'])
+  vi.unstubAllEnvs()
+  expect(hidden).toBe('If production uses another version. Refused [KEY].')
+})
+
 test('a password is removed when a value takes a slash before it', () => {
   vi.stubEnv('ADMIN_PATH', '/admin')
   vi.stubEnv('ADMIN_USER', 'admin123')
@@ -186,9 +232,12 @@ test('two page addresses that look the same once hidden are both kept', () => {
   vi.stubEnv('BASE', '/shop/en')
   vi.stubEnv('LINK', '/en/cart')
   const pages = { '/shop/en/cart': 401, '/shop/en/en/cart': 404 }
-  const hidden = hideEnvValues(pages, ['BASE', 'LINK'])
+  const reversed = Object.fromEntries(Object.entries(pages).reverse())
+  const hidden = [pages, reversed].map((some) => hideEnvValues(some, ['BASE', 'LINK']))
   vi.unstubAllEnvs()
-  expect(hidden).toEqual({ '[BASE][LINK]': 401, '[BASE][LINK] (2)': 404 })
+  // Whichever page answered first.
+  const expected = { '[BASE][LINK]': 401, '[BASE][LINK] (2)': 404 }
+  expect(hidden).toEqual([expected, expected])
 })
 
 test('a value that overlaps itself is hidden to its end', () => {
