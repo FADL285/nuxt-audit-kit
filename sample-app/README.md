@@ -28,7 +28,7 @@ The bounded cache fills during a warm-up of 5 rounds when each round has at leas
 
 ## Audit it
 
-[`nuxt-audit-kit.json`](nuxt-audit-kit.json) is a ready config with two fixed pages and 60 products. [Install the kit](../README.md#install), build the app, and run this here. The kit starts the app itself:
+[`nuxt-audit-kit.json`](nuxt-audit-kit.json) is a ready config with two fixed pages, 60 products, and scenarios that use every kind of step. [Install the kit](../README.md#install), build the app, and run this here. The kit starts the app itself:
 
 ```sh
 NUXT_PUBLIC_SAMPLE_MODE=browser-leak nuxt-audit-kit all nuxt-audit-kit.json
@@ -57,7 +57,7 @@ NUXT_PUBLIC_SAMPLE_MODE=browser-leak nuxt-audit-kit all nuxt-audit-kit.json
 | `/en/contact`                              | A page change that never finishes. Opening the address directly works.                        |
 | `/en/shipping`                             | Works.                                                                                        |
 | `/en/products/0001` to `/en/products/2000` | Work. Every product page has about the same size.                                             |
-| `/en/actions`                              | Works. It has a menu, a note and a form that sends a message.                                 |
+| `/en/actions`                              | Works. It has a menu, a hint, a note and a form that sends a message.                         |
 | `/en/endless`                              | Works. Its list loads more for as long as you scroll.                                         |
 
 The last two are for [`try`](../README.md#see-what-a-visitor-can-do-on-a-page). No other page links to them, so that they don't change what the checks measure.

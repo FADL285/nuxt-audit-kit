@@ -41,6 +41,24 @@ export function connectToRouter(): boolean {
   return true
 }
 
+/** True until `connectToRouter` has reached the app in this document. */
+export function isNewDocument(): boolean {
+  return (globalThis as unknown as PageWindow).__nuxtAuditKitPending === undefined
+}
+
+/** Makes `isNewDocument` false for a document whose app never starts. The next one is new again. */
+export function giveUpOnApp(): void {
+  ;(globalThis as unknown as PageWindow).__nuxtAuditKitPending = false
+}
+
+/** What the server answered with, after redirects. A move inside the app doesn't change it. */
+export function statusOfDocument(): number {
+  const { performance } = globalThis as unknown as {
+    performance: { getEntriesByType(type: string): { responseStatus?: number }[] }
+  }
+  return performance.getEntriesByType('navigation')[0]?.responseStatus ?? 0
+}
+
 /** Changes page and comes back when Nuxt shows the new page, or its error page. */
 export async function changePage(path: string): Promise<void> {
   const page = globalThis as unknown as PageWindow

@@ -32,6 +32,14 @@ _Avoid_: Dashboard
 A likely next step shown beside a finding. It is a lead to investigate, never a proven cause.
 _Avoid_: Fix, diagnosis
 
+**Scenario**:
+What a visitor does on one page, written in the config as a list of **Steps** and always replayed in the same way.
+_Avoid_: Script, flow, journey
+
+**Step**:
+One action of a **Scenario**, such as a click, or an `expect` that shows that the action before it did something.
+_Avoid_: Command, assertion
+
 ### Measuring memory
 
 **Round**:

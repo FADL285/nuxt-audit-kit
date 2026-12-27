@@ -271,7 +271,7 @@ describe.skipIf(!existsSync(`${SAMPLE}.output`) && !process.env.CI)('on the samp
       const [send] = printed.filter(({ find }) => find.name === 'Send')
       await locate(page, send?.find).click()
       await tab.settle()
-      const { controls } = await listControls(page)
+      const { controls } = await listControls(page, [])
       return {
         menu: controls.find(({ find }) => 'name' in find && find.name === 'Menu')?.notes,
         note: await page.getByText('The note is open.').count(),

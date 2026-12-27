@@ -1,13 +1,11 @@
 import { z } from 'zod'
+import { scenarioList } from './scenario.js'
+import { pagePath, shortName } from './text.js'
 
 const LOCAL_HOST = /^(localhost|127\.\d+\.\d+\.\d+|\[::1\])$/
 const PLACEHOLDER = /\[([^\]]*)\]/g
 const PARAM_NAME = /^[A-Za-z_]\w*$/
 const HOST = /^(\[[0-9a-fA-F:.]+\]|[^\s:/?#@[\]*\\%]+)(?::(\d{1,5}))?$/
-
-const pagePath = z
-  .string()
-  .regex(/^\/(?![/\\])[^\s#\\]*$/, "must be a path on the app that starts with one '/'")
 
 const route = z
   .strictObject({
@@ -93,16 +91,13 @@ const hostList = z.array(allowedHost).default([])
 /** The one definition of the config: it validates the file and produces the schema for editors. */
 export const configSchema = z.strictObject({
   $schema: z.string().optional(),
-  name: z
-    .string()
-    .regex(
-      /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/,
-      "must be up to 64 letters, digits, '.', '_' or '-', and start with a letter or digit",
-    )
-    .describe("The app's name. Results are grouped under it."),
+  name: shortName.describe("The app's name. Results are grouped under it."),
   target: target.describe('The built app to measure: either output or url.'),
   routes: z.array(route).min(1, 'must have at least one route').describe('The pages to visit.'),
   skip: z.array(pagePath).default([]).describe('Exact pages that must never be visited.'),
+  scenarios: scenarioList
+    .default([])
+    .describe('What a visitor does on a page, step by step. `try` replays one by its name.'),
   noFreshPages: z
     .boolean()
     .default(false)

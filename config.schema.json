@@ -68,6 +68,428 @@
         "pattern": "^\\/(?![/\\\\])[^\\s#\\\\]*$"
       }
     },
+    "scenarios": {
+      "description": "What a visitor does on a page, step by step. `try` replays one by its name.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$",
+            "description": "A name for the results, such as open-menu."
+          },
+          "page": {
+            "type": "string",
+            "allOf": [
+              {
+                "pattern": "^\\/(?![/\\\\])[^\\s#\\\\]*$"
+              },
+              {
+                "pattern": "^[^[\\]]*$"
+              }
+            ],
+            "description": "The page it starts on, such as /en/contact."
+          },
+          "steps": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "click": {
+                  "description": "The element to click.",
+                  "type": "object",
+                  "properties": {
+                    "role": {
+                      "description": "The ARIA role, such as button or link. It needs a name beside it.",
+                      "type": "string",
+                      "pattern": "^[a-z]+$"
+                    },
+                    "name": {
+                      "description": "The whole accessible name, which is usually what it shows.",
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "label": {
+                      "description": "The whole label of a form field.",
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "testId": {
+                      "description": "The value of its data-testid attribute.",
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "css": {
+                      "description": "A CSS selector, for when nothing else works.",
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "additionalProperties": false,
+                  "oneOf": [
+                    {
+                      "required": ["role"]
+                    },
+                    {
+                      "required": ["label"]
+                    },
+                    {
+                      "required": ["testId"]
+                    },
+                    {
+                      "required": ["css"]
+                    }
+                  ],
+                  "dependentRequired": {
+                    "role": ["name"],
+                    "name": ["role"]
+                  }
+                },
+                "fill": {
+                  "description": "The field to fill in with `value`. It replaces what is there.",
+                  "type": "object",
+                  "properties": {
+                    "role": {
+                      "description": "The ARIA role, such as button or link. It needs a name beside it.",
+                      "type": "string",
+                      "pattern": "^[a-z]+$"
+                    },
+                    "name": {
+                      "description": "The whole accessible name, which is usually what it shows.",
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "label": {
+                      "description": "The whole label of a form field.",
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "testId": {
+                      "description": "The value of its data-testid attribute.",
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "css": {
+                      "description": "A CSS selector, for when nothing else works.",
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "additionalProperties": false,
+                  "oneOf": [
+                    {
+                      "required": ["role"]
+                    },
+                    {
+                      "required": ["label"]
+                    },
+                    {
+                      "required": ["testId"]
+                    },
+                    {
+                      "required": ["css"]
+                    }
+                  ],
+                  "dependentRequired": {
+                    "role": ["name"],
+                    "name": ["role"]
+                  }
+                },
+                "value": {
+                  "description": "The text for `fill`. It is saved with the results: no passwords, no real people.",
+                  "type": "string"
+                },
+                "select": {
+                  "description": "The select box to choose `option` in.",
+                  "type": "object",
+                  "properties": {
+                    "role": {
+                      "description": "The ARIA role, such as button or link. It needs a name beside it.",
+                      "type": "string",
+                      "pattern": "^[a-z]+$"
+                    },
+                    "name": {
+                      "description": "The whole accessible name, which is usually what it shows.",
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "label": {
+                      "description": "The whole label of a form field.",
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "testId": {
+                      "description": "The value of its data-testid attribute.",
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "css": {
+                      "description": "A CSS selector, for when nothing else works.",
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "additionalProperties": false,
+                  "oneOf": [
+                    {
+                      "required": ["role"]
+                    },
+                    {
+                      "required": ["label"]
+                    },
+                    {
+                      "required": ["testId"]
+                    },
+                    {
+                      "required": ["css"]
+                    }
+                  ],
+                  "dependentRequired": {
+                    "role": ["name"],
+                    "name": ["role"]
+                  }
+                },
+                "option": {
+                  "description": "The option for `select`, as a visitor sees it.",
+                  "type": "string",
+                  "minLength": 1
+                },
+                "press": {
+                  "description": "A key to press, such as Enter, Escape or Control+A.",
+                  "type": "string",
+                  "pattern": "^((Control|ControlOrMeta|Shift|Alt|Meta)\\+)*(\\S|[A-Z][A-Za-z0-9]+)$"
+                },
+                "on": {
+                  "description": "Where to `press`. Without it, the key goes to what has focus.",
+                  "type": "object",
+                  "properties": {
+                    "role": {
+                      "description": "The ARIA role, such as button or link. It needs a name beside it.",
+                      "type": "string",
+                      "pattern": "^[a-z]+$"
+                    },
+                    "name": {
+                      "description": "The whole accessible name, which is usually what it shows.",
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "label": {
+                      "description": "The whole label of a form field.",
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "testId": {
+                      "description": "The value of its data-testid attribute.",
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "css": {
+                      "description": "A CSS selector, for when nothing else works.",
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "additionalProperties": false,
+                  "oneOf": [
+                    {
+                      "required": ["role"]
+                    },
+                    {
+                      "required": ["label"]
+                    },
+                    {
+                      "required": ["testId"]
+                    },
+                    {
+                      "required": ["css"]
+                    }
+                  ],
+                  "dependentRequired": {
+                    "role": ["name"],
+                    "name": ["role"]
+                  }
+                },
+                "hover": {
+                  "description": "The element to move the mouse to.",
+                  "type": "object",
+                  "properties": {
+                    "role": {
+                      "description": "The ARIA role, such as button or link. It needs a name beside it.",
+                      "type": "string",
+                      "pattern": "^[a-z]+$"
+                    },
+                    "name": {
+                      "description": "The whole accessible name, which is usually what it shows.",
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "label": {
+                      "description": "The whole label of a form field.",
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "testId": {
+                      "description": "The value of its data-testid attribute.",
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "css": {
+                      "description": "A CSS selector, for when nothing else works.",
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "additionalProperties": false,
+                  "oneOf": [
+                    {
+                      "required": ["role"]
+                    },
+                    {
+                      "required": ["label"]
+                    },
+                    {
+                      "required": ["testId"]
+                    },
+                    {
+                      "required": ["css"]
+                    }
+                  ],
+                  "dependentRequired": {
+                    "role": ["name"],
+                    "name": ["role"]
+                  }
+                },
+                "scroll": {
+                  "description": "'end' for the end of the page, or a number of screens to move down.",
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "const": "end"
+                    },
+                    {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 50
+                    }
+                  ]
+                },
+                "expect": {
+                  "description": "What has to be seen after the step before it, and not be seen until then.",
+                  "type": "object",
+                  "properties": {
+                    "role": {
+                      "description": "The ARIA role, such as button or link. It needs a name beside it.",
+                      "type": "string",
+                      "pattern": "^[a-z]+$"
+                    },
+                    "name": {
+                      "description": "The whole accessible name, which is usually what it shows.",
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "label": {
+                      "description": "The whole label of a form field.",
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "testId": {
+                      "description": "The value of its data-testid attribute.",
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "css": {
+                      "description": "A CSS selector, for when nothing else works.",
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "additionalProperties": false,
+                  "oneOf": [
+                    {
+                      "required": ["role"]
+                    },
+                    {
+                      "required": ["label"]
+                    },
+                    {
+                      "required": ["testId"]
+                    },
+                    {
+                      "required": ["css"]
+                    }
+                  ],
+                  "dependentRequired": {
+                    "role": ["name"],
+                    "name": ["role"]
+                  }
+                },
+                "text": {
+                  "description": "A part of the text that the element for `expect` shows.",
+                  "type": "string",
+                  "minLength": 1
+                },
+                "hidden": {
+                  "description": "Set to true when `expect` means that the element can no longer be seen. With `text`: no longer with that text.",
+                  "type": "boolean"
+                }
+              },
+              "additionalProperties": false,
+              "oneOf": [
+                {
+                  "required": ["click"]
+                },
+                {
+                  "required": ["fill"]
+                },
+                {
+                  "required": ["select"]
+                },
+                {
+                  "required": ["press"]
+                },
+                {
+                  "required": ["hover"]
+                },
+                {
+                  "required": ["scroll"]
+                },
+                {
+                  "required": ["expect"]
+                }
+              ],
+              "dependentRequired": {
+                "fill": ["value"],
+                "value": ["fill"],
+                "select": ["option"],
+                "option": ["select"],
+                "on": ["press"],
+                "text": ["expect"],
+                "hidden": ["expect"]
+              }
+            },
+            "description": "What a visitor does, in order. At least one `expect` has to show that it worked.",
+            "contains": {
+              "required": ["expect"]
+            },
+            "allOf": [
+              {
+                "prefixItems": [
+                  {
+                    "not": {
+                      "required": ["expect"]
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "required": ["name", "page", "steps"],
+        "additionalProperties": false
+      }
+    },
     "noFreshPages": {
       "default": false,
       "description": "Set to true when the app has no page type with many different pages.",

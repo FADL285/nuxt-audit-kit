@@ -70,6 +70,7 @@ test('defaults and paths are filled in', () => {
     target: { output: '/srv/app/.output' },
     routes: [{ path: '/en', params: {} }],
     skip: [],
+    scenarios: [],
     noFreshPages: false,
     env: [],
     allowedHosts: { browser: [], server: [] },
@@ -149,6 +150,81 @@ describe('routes', () => {
     [{ path: 'https://example.com' }, 'path: must be a path on the app'],
   ])('%j is refused', (route, message) => {
     expect(mistakes({ routes: [route] })).toContain(`routes[0].${message}`)
+  })
+})
+
+describe('scenarios', () => {
+  const menu = { role: 'button', name: 'Menu' }
+  const click = { click: menu }
+  const seen = { expect: { css: 'nav' } }
+  const scenario = (changes: object) => ({
+    scenarios: [{ name: 'menu', page: '/en', steps: [click, seen], ...changes }],
+  })
+
+  test('every kind of step is accepted, and kept as it was written', () => {
+    const steps = [
+      click,
+      { fill: { label: 'Name' }, value: '' },
+      { select: { testId: 'topic' }, option: 'Order' },
+      { press: 'Escape' },
+      { press: 'Control+Shift+K', on: menu },
+      { press: '+' },
+      { hover: menu },
+      { scroll: 'end' },
+      { scroll: 3 },
+      { expect: { css: 'nav' }, text: 'Shipping', hidden: true },
+    ]
+    expect(load(scenario({ steps })).scenarios).toEqual([{ name: 'menu', page: '/en', steps }])
+  })
+
+  // These are all the mistakes that each config is told about.
+  test.each([
+    [{ page: 'en' }, 'page: must be a path on the app that starts with one'],
+    [{ page: '/en/[id]' }, 'page: must be one exact page, without a [name]'],
+    [{ name: '/en' }, 'name: must be up to 64'],
+    [{ steps: [] }, 'steps: must have at least one step'],
+    [{ steps: [click] }, "steps: must have at least one 'expect'"],
+    [{ steps: [seen, click] }, 'steps[0].expect: must come after the step'],
+    [{ steps: [{}, seen] }, 'steps[0]: must have exactly one of click, fill,'],
+    [{ steps: [{ ...click, hover: menu }, seen] }, 'expect, but has click and hover'],
+    [{ steps: [{ fill: menu }, seen] }, "steps[0].value: is required by 'fill'"],
+    [{ steps: [{ select: menu }, seen] }, "steps[0].option: is required by 'select'"],
+    [{ steps: [{ ...click, value: 'a' }, seen] }, "steps[0].value: only goes with 'fill'"],
+    [{ steps: [{ ...click, on: menu }, seen] }, "steps[0].on: only goes with 'press'"],
+    [{ steps: [{ ...click, hidden: true }, seen] }, "steps[0].hidden: only goes with 'expect'"],
+    [{ steps: [{ press: 'escape' }, seen] }, 'steps[0].press: must be a key such as'],
+    [{ steps: [{ scroll: 0 }, seen] }, "steps[0].scroll: must be 'end' or a number of screens"],
+    [{ steps: [{ scroll: 'top' }, seen] }, "steps[0].scroll: must be 'end' or a number"],
+    [{ steps: [{ click: 'Menu' }, seen] }, 'steps[0].click: '],
+    [{ steps: [{ click: {} }, seen] }, 'steps[0].click: must have exactly one of role, label,'],
+    [{ steps: [{ click: { role: 'button' } }, seen] }, "click.name: is required by 'role'"],
+    [{ steps: [{ click: { name: 'Menu' } }, seen] }, 'click: must have exactly one of role'],
+    [{ steps: [{ click: { css: 'a', name: 'Menu' } }, seen] }, "click.name: only goes with 'role'"],
+    [{ steps: [{ click: { role: 'Button', name: 'a' } }, seen] }, 'click.role: must be an ARIA'],
+  ])('%j is refused by field', (changes, message) => {
+    const [title, ...found] = mistakes(scenario(changes)).split('\n')
+    expect(title).toContain('has mistakes')
+    expect(found).toHaveLength(1)
+    expect(found[0]).toContain('  scenarios[0].')
+    expect(found[0]).toContain(message)
+  })
+
+  test('a value in a scenario with a mistake is not printed', () => {
+    const steps = [{ ...click, value: 'made-up-value' }, { press: 'made-up-key' }, seen]
+    expect(mistakes(scenario({ steps }))).not.toContain('made-up')
+  })
+
+  test('a step with a wrong name is told both', () => {
+    const message = mistakes(scenario({ steps: [{ clik: menu }, seen] }))
+    expect(message).toContain('\n  scenarios[0].steps[0].clik: unknown field')
+    expect(message).toContain('\n  scenarios[0].steps[0]: must have exactly one of click,')
+  })
+
+  test('a name can be used once', () => {
+    const { scenarios } = scenario({})
+    expect(mistakes({ scenarios: [...scenarios, ...scenarios] })).toContain(
+      '\n  scenarios[1].name: is already the name of scenarios[0]',
+    )
   })
 })
 

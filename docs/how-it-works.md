@@ -96,6 +96,16 @@ The kit can't see these:
 - **A WebSocket that a worker opens**, in an app that you started yourself on `https`, or in an embedded page from an `https` address. In an app that the kit starts, it is blocked.
 - **A redirect over HTTPS.** When an allowed GraphQL query is redirected, the new address can't be stopped. If that address has a query of its own, such as `?query=mutation…`, the server there may run it. `try` then names the write as one that was sent, and ends with exit code 2.
 
+## How a scenario is replayed
+
+`try` does the steps of a scenario once, in the order of the config, without AI. After each step it waits until the page has made no request for half a second, for up to 5 seconds.
+
+- **Each wait gets 10 seconds.** An element first has to be visible and be the only match, then be enabled, and then be where the mouse can reach it. Each of these has its own 10 seconds, and so has the action itself. When something still seems to be in front of the element, the browser tries the click or hover anyway, and decides.
+- **An `expect` is looked at twice.** The kit first waits until the step before it can be done, and then the `expect` must not hold yet. Only then does it show that the step did something. Only text that a visitor can see counts.
+- **It stops at the first problem.** That is also a step that leads to an error page or status, to another site or to a page in `skip`. A plain link to a skipped page is stopped before it opens. A move inside the app or a redirect is only noticed afterwards.
+
+A blocked write doesn't stop a scenario by itself. It is named at the end, and an `expect` that needs its answer fails.
+
 ## What the kit can't catch
 
 A `pass` means that no leak was found in what was measured. These stay hidden.

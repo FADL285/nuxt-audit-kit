@@ -570,8 +570,9 @@ describe.skipIf(!existsSync(SAMPLE_APP) && !process.env.CI)('on the sample app',
       timeout: MINUTES,
     }, async ({ expect }) => {
       const front = await startFront(app.url, {
-        script: "setInterval(() => fetch('/poll?token=secret'), 60)",
-        answer: (path) => path === '/poll' && 204,
+        // The first one starts at once and they overlap, so a slow machine leaves no moment without one.
+        script: "const ask = () => fetch('/poll?token=secret'); ask(); setInterval(ask, 200)",
+        answer: async (path) => path === '/poll' && sleep(700, 204 as const),
       })
       const check = await audit({ ...short, url: front.url })
       expect(check.result, check.reason).toBe('invalid')
@@ -668,6 +669,28 @@ describe.skipIf(!existsSync(SAMPLE_APP) && !process.env.CI)('on the sample app',
         '/en/shipping showed the error page: 500 No answer from [DB_URL] with [API_KEY]',
       )
     })
+
+    test.for([
+      ['fails', 500, "couldn't load [HOOK]: it answered with status 500."],
+      ['never ends', undefined, 'such as one to '],
+    ] as const)(
+      'a secret address is hidden whole when its request %s',
+      { timeout: MINUTES },
+      async ([, status, expected], { expect }) => {
+        const HOOK = '/hook/PRIVATE-PATH?token=SECRETVALUE'
+        const front = await startFront(app.url, {
+          script: `fetch('${HOOK}').catch(() => {})`,
+          answer: async (path) =>
+            path === '/hook/PRIVATE-PATH' && (status ?? sleep(40_000, 204 as const)),
+        })
+        const config = { ...short.config, env: ['HOOK'] }
+        const check = await audit({ config, url: front.url, env: { HOOK } })
+        expect(check.result, check.reason).toBe('invalid')
+        expect(check.reason).toContain(expected)
+        expect(check.reason).toContain('[HOOK]')
+        expect(check.reason).not.toMatch(/PRIVATE|SECRETVALUE/)
+      },
+    )
 
     test('a redirect is named without its query', { timeout: MINUTES }, async ({ expect }) => {
       const script = `setInterval(() => {

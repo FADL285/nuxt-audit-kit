@@ -109,6 +109,12 @@ export function pageKey(path: string): string {
   return `${key}?${decoded.join('&')}`
 }
 
+/** Whether a page is in the skip list. A query doesn't turn a page such as /logout into another one. */
+export function isSkipped(skip: readonly string[], path: string): boolean {
+  const ways = [path, path.replace(/\?.*/s, '')].map(pageKey)
+  return skip.some((page) => ways.includes(pageKey(page)))
+}
+
 /** Leaves the codes in `special`, because the character itself would mean something else there. */
 function decode(text: string, special: RegExp): string {
   const encoded = text.replace(/%(?![\da-f]{2})/gi, '%25')

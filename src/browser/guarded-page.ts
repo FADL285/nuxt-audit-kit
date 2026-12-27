@@ -1,15 +1,23 @@
 import { setTimeout as sleep } from 'node:timers/promises'
 import type { Browser, Page, Request } from 'playwright-core'
 import { type Gate, openGate } from '../checks/browser-memory/gate.js'
-import { connectToRouter, look } from '../checks/browser-memory/in-page.js'
+import {
+  connectToRouter,
+  giveUpOnApp,
+  isNewDocument,
+  look,
+  statusOfDocument,
+} from '../checks/browser-memory/in-page.js'
 import { launch } from '../checks/browser-memory/index.js'
 import type { Config } from '../config/load.js'
+import { isSkipped } from '../pages/plan.js'
+import { cleanPath, secretNames } from '../runner/hide-env-values.js'
 import { TargetStarter } from '../target/start.js'
 import { GUARDED_BROWSER, WriteGuard } from './write-guard.js'
 
 const TOTAL_TIMEOUT_MS = 180_000
 const OPEN_TIMEOUT_MS = 30_000
-const ACTION_TIMEOUT_MS = 10_000
+export const ACTION_TIMEOUT_MS = 10_000
 const READY_TIMEOUT_MS = 10_000
 const QUIET_MS = 500
 const LONGEST_SETTLE_MS = 5000
@@ -47,7 +55,8 @@ export async function withGuardedPage<T>(
     TOTAL_TIMEOUT_MS,
   )
 
-  const guard = new WriteGuard()
+  const secrets = secretNames(config)
+  const guard = new WriteGuard(secrets)
   const targets = new TargetStarter({ config, list: 'browser', signal, onProblem: stop })
   let gate: Gate | undefined
   let browser: Browser | undefined
@@ -65,7 +74,9 @@ export async function withGuardedPage<T>(
     const { origin } = new URL(url)
     const context = await guard.newContext(browser, origin)
     context.setDefaultTimeout(ACTION_TIMEOUT_MS)
-    value = await work(new GuardedTab(await context.newPage(), origin))
+    const tab = new GuardedTab(await context.newPage(), origin, config.skip, secrets)
+    await tab.refuseSkipped()
+    value = await work(tab)
   } catch (error) {
     problem = messageOf(error)
   } finally {
@@ -90,13 +101,19 @@ export async function withGuardedPage<T>(
 export class GuardedTab {
   readonly page: Page
   readonly #origin: string
+  readonly #skip: readonly string[]
+  readonly #secrets: readonly string[]
+  /** The skipped page that something tried to open. */
+  #refused: string | undefined
   readonly #open = new Set<Request>()
   #lastRequestAt = 0
   #patienceMs = LONGEST_SETTLE_MS
 
-  constructor(page: Page, origin: string) {
+  constructor(page: Page, origin: string, skip: readonly string[], secrets: readonly string[]) {
     this.page = page
+    this.#secrets = secrets
     this.#origin = origin
+    this.#skip = skip
     page.on('request', (request) => {
       if (ENDLESS.includes(request.resourceType())) return
       this.#open.add(request)
@@ -107,6 +124,23 @@ export class GuardedTab {
     }
     page.on('requestfinished', end)
     page.on('requestfailed', end)
+  }
+
+  /**
+   * Stops a link to a skipped page before anything is sent, also in a new tab. The app's own router
+   * and a redirect can still get there. `#address` notices those afterwards.
+   */
+  async refuseSkipped(): Promise<void> {
+    await this.page.context().route(
+      ({ origin, pathname, search }) =>
+        origin === this.#origin && isSkipped(this.#skip, pathname + search),
+      async (route, request) => {
+        // Anything but a GET is for the write guard, which names it.
+        if (!request.isNavigationRequest() || request.method() !== 'GET') return route.fallback()
+        if (!isInFrame(request)) this.#refused = this.shown(request.url())
+        await route.abort('aborted').catch(() => {})
+      },
+    )
   }
 
   /** Opens a page of the app. Throws when it doesn't show what a visitor should see. */
@@ -121,11 +155,51 @@ export class GuardedTab {
 
     const isReady = await this.#waitForApp()
     await this.settle()
-    const { origin, pathname } = new URL(this.page.url())
-    if (origin !== this.#origin) throw new Error(`${path} leads to another site, ${origin}.`)
-    const { error } = await this.page.evaluate(look)
-    if (error !== null) throw new Error(`${path} showed the error page: ${error}`)
-    return { pathname, isReady }
+    const { pathname } = await this.#address(path)
+    return { pathname, shown: this.shown(), isReady }
+  }
+
+  /** An address as it may be printed: without secret values, its query, and the app's own origin. */
+  shown(address = this.page.url()): string {
+    return cleanPath(address, this.#origin, this.#secrets)
+  }
+
+  /**
+   * Looks at where the visitor is now. Throws when that is outside the app, a skipped page or one
+   * that shows an error. `what` led there. In a new document, such as after a plain link, it waits
+   * for the app to start again, and returns true.
+   */
+  async check(what: string): Promise<boolean> {
+    await this.#address(what)
+    if (!(await this.#evaluate(isNewDocument))) return false
+    await this.#waitForApp()
+    await this.settle()
+    await this.#address(what)
+    return true
+  }
+
+  async #address(what: string): Promise<URL> {
+    const url = new URL(this.page.url())
+    const skipped = isSkipped(this.#skip, url.pathname + url.search)
+      ? this.shown(url.href)
+      : this.#refused
+    this.#refused = undefined
+    if (skipped !== undefined) {
+      throw new Error(`${what} leads to ${skipped}, which is in the skip list.`)
+    }
+    if (url.protocol === 'chrome-error:')
+      throw new Error(`${what} leads to a page that didn't open.`)
+    if (url.origin !== this.#origin) {
+      throw new Error(`${what} leads to another site, ${url.origin}.`)
+    }
+    const { error } = await this.#evaluate(look)
+    if (error !== null) throw new Error(`${what} showed the error page: ${error}`)
+    // Not every error page is Nuxt's own. The browser says 0 when it doesn't know.
+    const status = await this.#evaluate(statusOfDocument)
+    if (status !== 200 && status !== 0) {
+      throw new Error(`${what} leads to a page that answered with status ${status}.`)
+    }
+    return url
   }
 
   /** Waits until no request has been open for a moment. Returns false for a page that never rests. */
@@ -142,11 +216,30 @@ export class GuardedTab {
     return true
   }
 
-  /** The page's controls do nothing before the app's scripts have taken over. */
+  /** For a page that can move on at any time. */
+  async #evaluate<T>(run: () => T): Promise<T> {
+    const deadline = Date.now() + READY_TIMEOUT_MS
+    for (;;) {
+      try {
+        return (await this.page.evaluate(run)) as T
+      } catch (error) {
+        if (!isMoving(error) || Date.now() > deadline) throw error
+        await sleep(POLL_MS)
+      }
+    }
+  }
+
+  /**
+   * The page's controls do nothing before the app's scripts have taken over. A document whose app
+   * never starts is waited for once.
+   */
   async #waitForApp(): Promise<boolean> {
     const deadline = Date.now() + READY_TIMEOUT_MS
-    while (!(await this.page.evaluate(connectToRouter))) {
-      if (Date.now() > deadline) return false
+    while (!(await this.#evaluate(connectToRouter))) {
+      if (Date.now() > deadline) {
+        await this.#evaluate(giveUpOnApp)
+        return false
+      }
       await sleep(POLL_MS)
     }
     return true
@@ -156,12 +249,29 @@ export class GuardedTab {
 export interface OpenedPage {
   /** Where the visitor ended up, which is another page after a redirect. */
   pathname: string
+  /** The same, as it may be printed. */
+  shown: string
   /** False when the app's scripts didn't take over, so that its controls may do nothing. */
   isReady: boolean
 }
 
+/** An embedded page. The visitor doesn't leave the page around it. */
+function isInFrame(request: Request): boolean {
+  try {
+    return request.frame().parentFrame() !== null
+  } catch {
+    // A tab that is still opening has no frame yet.
+    return false
+  }
+}
+
+/** True for an error that only means that another document came in the meantime. */
+export function isMoving(error: unknown): boolean {
+  return /context was destroyed|because of a navigation/i.test(messageOf(error))
+}
+
 /** Playwright adds its own call log below the first line. */
-function messageOf(error: unknown): string {
+export function messageOf(error: unknown): string {
   const [line = ''] = String(error instanceof Error ? error.message : error).split('\n')
   return line.replace(/^\w+\.\w+: /, '')
 }

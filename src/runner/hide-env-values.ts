@@ -116,6 +116,14 @@ export function cleanAddress(address: string, names: readonly string[]): string 
   return withoutQueries(hidden.replace(/^((?:[^/]*\/\/)?)[^/]*@/, '$1'))
 }
 
+/** The same, and only the path for an address of the app itself. */
+export function cleanPath(address: string, origin: string, names: readonly string[]): string {
+  const shown = cleanAddress(address, names)
+  // A value can start right after the origin.
+  const isInApp = shown.startsWith(`${origin}/`) || shown.startsWith(`${origin}[`)
+  return isInApp ? shown.slice(origin.length) : shown
+}
+
 /** Also trimmed, because a message may be. */
 function secretValues(names: readonly string[]) {
   return names

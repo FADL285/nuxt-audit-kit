@@ -3,7 +3,7 @@ import type { Browser, BrowserContext, CDPSession, Page, Request } from 'playwri
 import { isRefusal, noteRefusal, type RefusedData } from '../../pages/data-requests.js'
 import { readNuxtErrors } from '../../pages/nuxt-errors.js'
 import { pageKey } from '../../pages/plan.js'
-import { cleanMessage } from '../../runner/hide-env-values.js'
+import { cleanAddress, cleanMessage, cleanPath } from '../../runner/hide-env-values.js'
 import type { Gate } from './gate.js'
 import { changePage, connectToRouter, look } from './in-page.js'
 
@@ -226,7 +226,7 @@ export class Tab {
     context.on('requestfinished', end)
     context.on('requestfailed', (request) => {
       end(request)
-      const { origin, pathname, protocol, hostname, port } = new URL(request.url())
+      const { origin, protocol, hostname, port } = new URL(request.url())
       const host = `${hostname}:${port || (protocol === 'http:' ? 80 : 443)}`
       const forData = DATA.includes(request.resourceType())
       if (this.#gate.blocked.has(host)) {
@@ -239,7 +239,8 @@ export class Tab {
       // The browser itself drops requests when a page is left. That isn't a failure.
       if (!/^net::(?!ERR_(ABORTED|BLOCKED|CACHE))/.test(reason)) return
       if (origin !== this.#origin && !forData) return
-      const from = origin === this.#origin ? `${pathname} from the app` : origin + pathname
+      const shown = cleanPath(request.url(), this.#origin, this.#secrets)
+      const from = origin === this.#origin ? `${shown} from the app` : shown
       this.#problem ??= `${this.#path} couldn't load ${from}: ${reason}.`
     })
     context.on('response', (response) => {
@@ -247,10 +248,10 @@ export class Tab {
       const forData = DATA.includes(response.request().resourceType())
       if (forData && isRefusal(status)) noteRefusal(this.#data.refused, this.#path, status)
       if (status < 400 || isRefusal(status)) return
-      // Without the query, which may hold a token.
-      const { origin, pathname } = new URL(response.url())
+      const { origin } = new URL(response.url())
       if (origin !== this.#origin && !forData) return
-      const from = origin === this.#origin ? pathname : origin + pathname
+      // Without the query, which may hold a token.
+      const from = cleanPath(response.url(), this.#origin, this.#secrets)
       this.#problem ??= `${this.#path} couldn't load ${from}: it answered with status ${status}.`
     })
     page.on('crash', () => {
@@ -268,9 +269,9 @@ export class Tab {
         await this.#answer(this.#page.evaluate(() => true))
         // The one that never ends, or else the latest of many.
         const [request = this.#lastRequest] = this.#open
-        const { origin, pathname } = new URL(request?.url() ?? this.#origin)
+        const address = cleanAddress(request?.url() ?? this.#origin, this.#secrets)
         throw new Error(
-          `${this.#path} didn't settle: it was still making requests after ${VISIT_TIMEOUT_MS / 1000} seconds, such as one to ${origin + pathname}.`,
+          `${this.#path} didn't settle: it was still making requests after ${VISIT_TIMEOUT_MS / 1000} seconds, such as one to ${address}.`,
         )
       }
       await sleep(POLL_MS)
@@ -305,11 +306,8 @@ export class Tab {
     if (origin !== this.#origin || pageKey(address) !== pageKey(this.#path)) {
       const isSamePath =
         origin === this.#origin && pageKey(pathname) === pageKey(this.#path.replace(/\?.*/, ''))
-      const shown = cleanMessage(href, this.#secrets).replace(/[?#].*/s, '')
       const instead =
-        (shown.startsWith(`${this.#origin}/`) || shown.startsWith(`${this.#origin}[`)
-          ? shown.slice(this.#origin.length)
-          : shown) + (isSamePath ? ' with another query' : '')
+        cleanPath(href, this.#origin, this.#secrets) + (isSamePath ? ' with another query' : '')
       throw new Error(
         `${this.#path} didn't open: the address is ${instead} instead. If it redirects, put the final address in the config.`,
       )
