@@ -1,5 +1,6 @@
 // The real command line with small stand-in checks. STAND_INS picks them, in order.
-import { readdirSync, rmSync } from 'node:fs'
+import { spawn } from 'node:child_process'
+import { existsSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { exitWhenWritten } from '../../dist/exit.js'
@@ -197,11 +198,29 @@ const measures = {
     Date.now = () => now() + 60 * 60 * 1000
     return { result: 'pass', reasons: ['It stayed flat.'] }
   },
+  async orphans() {
+    const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60_000)'], {
+      detached: true,
+      stdio: 'ignore',
+    })
+    console.log(`child ${child.pid}, waiting`)
+    await new Promise(() => {})
+  },
   async slow() {
     console.log('slow starts')
     await sleep(100)
     console.log('slow ends')
     return { result: 'pass', reasons: [] }
+  },
+}
+
+/** Counts as installed once its file exists in the working folder. */
+const tool = {
+  name: 'Stand-in tool',
+  async find() {
+    if (existsSync('tool.txt')) return { found: true, version: '1.0' }
+    const install = () => writeFileSync('tool.txt', '')
+    return { found: false, problem: "it isn't installed", fix: 'Run: get-tool', install }
   },
 }
 
@@ -211,7 +230,7 @@ const checks = names.map((entry) => {
   return {
     name,
     summary: `Stand-in that ${kind}`,
-    tools: [],
+    tools: process.env.NEEDS_TOOL === name ? [tool] : [],
     limits: GROWTH_LIMITS,
     needsBuiltOutput: process.env.NEEDS_OUTPUT === name,
     allowedHosts: process.env.HOST_LIST ?? 'browser',
@@ -220,4 +239,4 @@ const checks = names.map((entry) => {
   }
 })
 
-await exitWhenWritten(await main(process.argv.slice(2), checks))
+await exitWhenWritten(await main(process.argv.slice(2), checks, [tool]))

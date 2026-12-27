@@ -3,6 +3,7 @@ import type { FreshWalk, WalkJudgement } from '../growth/judge.js'
 import type { PagePlan, PlanSettings } from '../pages/plan.js'
 import type { Result } from '../results/result.js'
 import type { RunningTarget, StartOptions } from '../target/start.js'
+import type { Tool } from '../tools/tool.js'
 
 /**
  * What a check has to provide. The runner owns the rest: config, results, exit codes, Ctrl+C and
@@ -13,8 +14,8 @@ export interface Check {
   readonly name: string
   /** One line for the help. */
   readonly summary: string
-  /** Tools that must be present before it starts. */
-  readonly tools: readonly string[]
+  /** Tools from `src/tools`. The runner tries them first, and a missing one makes it `invalid`. */
+  readonly tools: readonly Tool[]
   /** True when it can't work with the address of an app that is already running. */
   readonly needsBuiltOutput: boolean
   /** What a `pass` can't promise, in plain sentences for the report. */

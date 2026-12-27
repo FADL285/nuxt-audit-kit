@@ -2,6 +2,8 @@ import { arch, cpus, platform, release, totalmem } from 'node:os'
 import { resolve } from 'node:path'
 import type { Check } from '../checks/check.js'
 import { type Config, ConfigError } from '../config/load.js'
+import { markProcessesOfThisRun } from '../machine/leftovers.js'
+import { inspectMachine } from '../machine/machine.js'
 import { planPages } from '../pages/plan.js'
 import { writeReport } from '../report/write.js'
 import {
@@ -65,6 +67,8 @@ export async function run(request: RunRequest): Promise<FinishedRun> {
       },
     } satisfies RunFile)
 
+    await warnAboutMachine(config)
+    markProcessesOfThisRun()
     for (const entry of planned) announce(entry, config)
     const results = await runInOrder(planned, config, interrupt.signal)
     const summary: SummaryFile = {
@@ -117,6 +121,13 @@ function refuseAddressWhereOutputIsNeeded(checks: readonly Check[], config: Conf
     throw new ConfigError(
       `target.url: ${names.join(', ')} can't measure an app by its address. Use target.output instead.`,
     )
+  }
+}
+
+async function warnAboutMachine({ target }: Config): Promise<void> {
+  const port = 'url' in target ? Number(new URL(target.url).port) : undefined
+  for (const { level, text, fix } of await inspectMachine(port)) {
+    if (level !== 'ok') console.error(`Warning: ${[text, fix].filter(Boolean).join('. ')}`)
   }
 }
 

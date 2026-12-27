@@ -55,7 +55,7 @@ describe('starting the built app', () => {
     const result = await runApp({
       visit: '/env',
       config: { env: ['APP_MODE', 'API_TOKEN'] },
-      env: { API_TOKEN: 'made-up', NOT_NAMED: 'forgotten', NUXT_AUDIT_KIT_RUN: 'mark' },
+      env: { API_TOKEN: 'made-up', NOT_NAMED: 'forgotten' },
     })
     expect(result.check()?.result).toBe('pass')
     const { answers, url } = (result.check()?.details ?? {}) as {
@@ -66,7 +66,8 @@ describe('starting the built app', () => {
     expect(answers[0]).toMatchObject({
       NODE_ENV: 'production',
       API_TOKEN: 'made-up',
-      NUXT_AUDIT_KIT_RUN: 'mark',
+      // How doctor recognises it later.
+      NUXT_AUDIT_KIT_RUN: expect.stringMatching(/^[0-9a-f-]{36}$/),
     })
     expect(answers[0]).not.toHaveProperty('NOT_NAMED')
   })

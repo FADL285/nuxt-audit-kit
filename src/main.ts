@@ -3,11 +3,16 @@ import { type Command, UsageError } from './commands/command.js'
 import { createCommands } from './commands/index.js'
 import { ConfigError } from './config/load.js'
 import { exitCodeFor, USAGE_EXIT_CODE } from './results/result.js'
+import type { Tool } from './tools/tool.js'
 import { kitVersion } from './version.js'
 
-/** The whole command line, for a given set of checks. Returns the exit code. */
-export async function main(args: string[], checks: readonly Check[]): Promise<number> {
-  const commands = createCommands(checks)
+/** The whole command line, for a given set of checks and tools. Returns the exit code. */
+export async function main(
+  args: string[],
+  checks: readonly Check[],
+  tools: readonly Tool[],
+): Promise<number> {
+  const commands = createCommands(checks, tools)
   const [name, ...rest] = args
 
   if (name === undefined || args.includes('--help') || args.includes('-h')) {
@@ -59,7 +64,7 @@ Options
 Exit codes
   0  pass or warn
   1  fail
-  2  invalid: the measurement can't be trusted
+  2  invalid: the measurement can't be trusted, or doctor found a problem
   3  a mistake in the config or the command
 `
 }

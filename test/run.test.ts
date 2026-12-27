@@ -117,11 +117,11 @@ describe('results folder', () => {
 
   test('warns only when git would track the results', async () => {
     const folder = tempFolder()
-    expect((await runCommand({ folder })).stderr).toBe('')
+    expect((await runCommand({ folder })).stderr).not.toContain('git would track')
     execFileSync('git', ['init', '--quiet'], { cwd: folder })
     expect((await runCommand({ folder })).stderr).toContain('git would track the results')
     writeFileSync(join(folder, '.gitignore'), 'results/\n')
-    expect((await runCommand({ folder })).stderr).toBe('')
+    expect((await runCommand({ folder })).stderr).not.toContain('git would track')
   })
 
   test('a folder that cannot be created is a config mistake', async () => {

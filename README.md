@@ -2,7 +2,7 @@
 
 Measures a locally running production build of a Nuxt app and reports whether its memory keeps growing. It measures and explains; it never changes the app.
 
-This is early work. The command reads a config file and can run checks, but it has none yet. The [spec](https://github.com/FADL285/nuxt-audit-kit/issues/1) describes the first version.
+This is early work. The command reads a config file and can run checks, but it has none yet. `doctor` works: it looks for missing tools, low memory, busy ports and processes left by an earlier run, and offers to install the Playwright browser. The [spec](https://github.com/FADL285/nuxt-audit-kit/issues/1) describes the first version.
 
 ## Set up
 
@@ -29,6 +29,7 @@ Each run gets its own folder with `run.json`, `summary.json` and `report.html`. 
 | Test (builds first)          | `npm test`                                |
 | Update `config.schema.json`  | `npm run schema`                          |
 | Scan the history for secrets | `npm run scan:secrets`                    |
+| Check this machine           | `node dist/cli.js doctor` (after a build) |
 | See the command's help       | `node dist/cli.js --help` (after a build) |
 
 ## When the secret scan stops a push
